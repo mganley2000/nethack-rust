@@ -1,0 +1,107 @@
+//! Reading NetHack's Lua data files. Only `dat/dungeon.lua` is read so far;
+//! special-level scripts come with the level builder.
+
+use std::path::Path;
+
+use mlua::{Lua, Table, Value};
+
+use crate::world::dungeon::{BranchSpec, LevelSpec};
+use crate::world::DungeonSpec;
+
+fn int(t: &Table, key: &str) -> i32 {
+    t.get::<Option<i64>>(key).ok().flatten().unwrap_or(0) as i32
+}
+
+fn string(t: &Table, key: &str) -> Option<String> {
+    t.get::<Option<String>>(key).ok().flatten()
+}
+
+/// `flags` may be a single string or a list of strings.
+fn flags(t: &Table) -> Vec<String> {
+    match t.get::<Value>("flags") {
+        Ok(Value::String(s)) => vec![s.to_string_lossy().to_string()],
+        Ok(Value::Table(list)) => list.sequence_values::<String>().filter_map(Result::ok).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn list(t: &Table, key: &str) -> Vec<Table> {
+    match t.get::<Option<Table>>(key) {
+        Ok(Some(l)) => l.sequence_values::<Table>().filter_map(Result::ok).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Parse the `dungeon` table of a `dungeon.lua` script.
+pub fn parse_dungeon_specs(source: &str) -> Result<Vec<DungeonSpec>, String> {
+    let lua = Lua::new();
+    lua.load(source).set_name("dungeon.lua").exec().map_err(|e| e.to_string())?;
+    let root: Table = lua.globals().get("dungeon").map_err(|e| format!("dungeon.lua: no dungeon table: {e}"))?;
+    let mut out = Vec::new();
+    for d in root.sequence_values::<Table>() {
+        let d = d.map_err(|e| e.to_string())?;
+        let levels = list(&d, "levels")
+            .iter()
+            .map(|l| LevelSpec {
+                name: string(l, "name").unwrap_or_default(),
+                base: int(l, "base"),
+                range: int(l, "range"),
+                chance: int(l, "chance"),
+                nlevels: int(l, "nlevels"),
+                chainlevel: string(l, "chainlevel"),
+            })
+            .collect();
+        let branches = list(&d, "branches")
+            .iter()
+            .map(|b| BranchSpec {
+                name: string(b, "name").unwrap_or_default(),
+                base: int(b, "base"),
+                range: int(b, "range"),
+                chainlevel: string(b, "chainlevel"),
+                branchtype: string(b, "branchtype").unwrap_or_else(|| "stairs".into()),
+                up: string(b, "direction").as_deref() == Some("up"),
+            })
+            .collect();
+        out.push(DungeonSpec {
+            name: string(&d, "name").unwrap_or_default(),
+            base: int(&d, "base"),
+            range: int(&d, "range"),
+            entry: int(&d, "entry"),
+            flags: flags(&d),
+            lvlfill: string(&d, "lvlfill"),
+            protofile: string(&d, "protofile"),
+            levels,
+            branches,
+        });
+    }
+    if out.is_empty() {
+        return Err("dungeon.lua defines no dungeons".into());
+    }
+    Ok(out)
+}
+
+/// Load `dungeon.lua` from NetHack's `dat/` directory.
+pub fn load_dungeon_specs(dat: &Path) -> Result<Vec<DungeonSpec>, String> {
+    let path = dat.join("dungeon.lua");
+    let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    parse_dungeon_specs(&source)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_vanilla_dungeon_lua() {
+        let Some(dat) = crate::game::default_data_dir() else { return };
+        let specs = load_dungeon_specs(&dat).unwrap();
+        assert_eq!(specs[0].name, "The Dungeons of Doom");
+        assert!(specs.iter().any(|d| d.name == "The Gnomish Mines" && d.flags.contains(&"mazelike".to_string())));
+        let sokoban = specs[0].branches.iter().find(|b| b.name == "Sokoban").unwrap();
+        assert!(sokoban.up);
+        assert_eq!(sokoban.chainlevel.as_deref(), Some("oracle"));
+        let gehennom = specs.iter().find(|d| d.name == "Gehennom").unwrap();
+        assert_eq!(gehennom.lvlfill.as_deref(), Some("hellfill"));
+        assert!(gehennom.flags.contains(&"hellish".to_string()));
+    }
+}
