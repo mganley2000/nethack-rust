@@ -1,0 +1,15 @@
+[package]
+name = "nethack-content"
+description = "NetHack catalogs (monsters, objects, artifacts, roles) as data, plus the importer that builds them from the C sources"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[dependencies]
+serde.workspace = true
+ron.workspace = true
+
+[[bin]]
+name = "import-c-content"
+path = "src/bin/import_c_content.rs"

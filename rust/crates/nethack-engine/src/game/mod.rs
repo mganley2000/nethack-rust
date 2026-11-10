@@ -1,0 +1,321 @@
+//! The game state machine: one [`Game`] owns the world and turns commands
+//! into events.
+
+mod access;
+mod create;
+mod time;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use nethack_content::{Catalog, MonsterKind, ObjectKind};
+use serde::{Deserialize, Serialize};
+
+use crate::command::{Choice, Command, CommandError, Ending, Prompt, PromptKind, TurnState};
+use crate::entity::{Monster, Object};
+use crate::event::GameEvent;
+use crate::geom::Grid;
+use crate::hero::{Alignment, Gender, Hero};
+use crate::identify::Discoveries;
+use crate::ids::{MonsterId, ObjectId, Store};
+use crate::rng::Rng;
+use crate::view::PlayerView;
+use crate::world::{Dungeon, Level};
+
+pub use create::{GameError, NewGame};
+
+/// `NORMAL_SPEED`: movement points per action.
+pub const NORMAL_SPEED: i32 = 12;
+
+/// Everything that is saved.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct World {
+    pub rng: Rng,
+    pub turn: u64,
+    pub hero: Hero,
+    pub dungeon: Dungeon,
+    pub levels: Vec<Level>,
+    pub monsters: Store<MonsterId, Monster>,
+    pub objects: Store<ObjectId, Object>,
+    pub discoveries: Discoveries,
+    pub genocided: Vec<MonsterKind>,
+    pub uniques_made: Vec<MonsterKind>,
+    pub state: TurnState,
+    pub pending: Option<Pending>,
+    pub occupation: Option<Occupation>,
+    /// Hero cannot act for this many more moves (sleep, paralysis, prayer).
+    pub helpless: i32,
+    pub helpless_end_message: Option<String>,
+    pub message_log: Vec<String>,
+    pub deepest: i32,
+    pub data_dir: Option<String>,
+    /// Bumped whenever the catalog layout must match (see `save.rs`).
+    pub catalog_signature: String,
+    /// One-shot counters keyed by name (oracle consultations, shop visits...).
+    pub flags: GameFlags,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GameFlags {
+    /// Next melee hit confuses the target (scroll of confuse monster).
+    pub confuse_touch: bool,
+    /// Level messages already shown (`des.message`).
+    pub shown_level_messages: Vec<String>,
+    pub wizard_mode: bool,
+    pub quest_artifact_given: bool,
+}
+
+/// An action paused on a prompt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pending {
+    pub command: Command,
+    pub confirmed: Vec<Confirm>,
+    /// Set when the open prompt is a yes/no for this confirmation.
+    pub asking: Option<Confirm>,
+}
+
+/// Questions an action may ask before committing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Confirm {
+    AttackPeaceful,
+    DrinkFountain,
+    SellItem,
+    EatCorpseOnFloor,
+    LeaveShop,
+}
+
+/// A multi-turn action in progress (`occupation`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Occupation {
+    pub kind: OccupationKind,
+    pub turns_left: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum OccupationKind {
+    Eating { food: ObjectId },
+    Wearing { item: ObjectId },
+    TakingOff { item: ObjectId },
+    Digging { target: crate::geom::Pos, down: bool },
+    Praying,
+    Searching,
+    Studying { book: ObjectId },
+}
+
+/// The result of one command.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TurnOutcome {
+    pub events: Vec<GameEvent>,
+    pub view: PlayerView,
+    pub state: TurnState,
+}
+
+/// What an action did with the hero's time.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Act {
+    /// No time passed (looked at inventory, cancelled, invalid target).
+    Free,
+    /// Used one move.
+    Took,
+    /// Needs more input before it can proceed.
+    Ask(Prompt),
+    /// Needs a yes/no before committing.
+    Confirm(Confirm, String),
+}
+
+pub struct Game {
+    pub(crate) cat: Arc<Catalog>,
+    pub(crate) w: World,
+    pub(crate) events: Vec<GameEvent>,
+    pub(crate) vision: Grid<bool>,
+    pub(crate) confirmed: Vec<Confirm>,
+    /// Hero took damage or saw a threat; stops occupations.
+    pub(crate) interrupted: bool,
+}
+
+impl Game {
+    pub fn catalog(&self) -> &Catalog {
+        &self.cat
+    }
+
+    pub fn world(&self) -> &World {
+        &self.w
+    }
+
+    pub fn state(&self) -> &TurnState {
+        &self.w.state
+    }
+
+    pub fn turn(&self) -> u64 {
+        self.w.turn
+    }
+
+    pub fn hero(&self) -> &Hero {
+        &self.w.hero
+    }
+
+    pub fn data_dir(&self) -> Option<PathBuf> {
+        self.w.data_dir.as_ref().map(PathBuf::from)
+    }
+
+    /// Send one command. Returns the events it produced and the new view.
+    pub fn submit(&mut self, cmd: Command) -> Result<TurnOutcome, CommandError> {
+        match (&self.w.state, cmd) {
+            (TurnState::GameOver(_), _) => return Err(CommandError::GameOver),
+            (TurnState::NeedChoice(_), Command::Cancel) => {
+                self.w.pending = None;
+                self.w.state = TurnState::Idle;
+                self.msg("Never mind.");
+            }
+            (TurnState::NeedChoice(prompt), Command::Choose(choice)) => {
+                let prompt = prompt.clone();
+                let pending = self.w.pending.take().ok_or(CommandError::NoPrompt)?;
+                if !choice_fits(&prompt.kind, &choice) {
+                    self.w.pending = Some(pending);
+                    return Err(CommandError::InvalidChoice);
+                }
+                self.w.state = TurnState::Idle;
+                if let Some(key) = pending.asking {
+                    if choice == Choice::Yes {
+                        let mut confirmed = pending.confirmed;
+                        confirmed.push(key);
+                        self.run(pending.command, confirmed);
+                    } else {
+                        self.msg("Never mind.");
+                    }
+                } else {
+                    match pending.command.clone().with_choice(choice) {
+                        Some(cmd) => self.run(cmd, pending.confirmed),
+                        None => {
+                            self.w.pending = Some(pending);
+                            self.w.state = TurnState::NeedChoice(prompt);
+                            return Err(CommandError::InvalidChoice);
+                        }
+                    }
+                }
+            }
+            (TurnState::NeedChoice(_), _) => return Err(CommandError::ChoicePending),
+            (TurnState::Idle, Command::Choose(_) | Command::Cancel) => return Err(CommandError::NoPrompt),
+            (TurnState::Idle, cmd) => self.run(cmd, Vec::new()),
+        }
+        Ok(self.outcome())
+    }
+
+    fn run(&mut self, cmd: Command, confirmed: Vec<Confirm>) {
+        self.confirmed = confirmed;
+        self.interrupted = false;
+        let act = self.perform(cmd.clone());
+        match act {
+            Act::Free => {}
+            Act::Took => self.end_hero_action(),
+            Act::Ask(prompt) => {
+                self.w.pending = Some(Pending { command: cmd, confirmed: self.confirmed.clone(), asking: None });
+                self.w.state = TurnState::NeedChoice(prompt);
+            }
+            Act::Confirm(key, text) => {
+                self.w.pending = Some(Pending { command: cmd, confirmed: self.confirmed.clone(), asking: Some(key) });
+                self.w.state = TurnState::NeedChoice(Prompt { text, kind: PromptKind::YesNo });
+            }
+        }
+        self.confirmed.clear();
+        self.update_vision();
+    }
+
+    pub(crate) fn confirmed(&self, c: Confirm) -> bool {
+        self.confirmed.contains(&c)
+    }
+
+    pub(crate) fn outcome(&mut self) -> TurnOutcome {
+        TurnOutcome { events: std::mem::take(&mut self.events), view: self.view(), state: self.w.state.clone() }
+    }
+
+    pub(crate) fn msg(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        if text.is_empty() {
+            return;
+        }
+        self.w.message_log.push(text.clone());
+        if self.w.message_log.len() > 200 {
+            self.w.message_log.remove(0);
+        }
+        self.events.push(GameEvent::Message(text));
+    }
+
+    pub(crate) fn event(&mut self, e: GameEvent) {
+        self.events.push(e);
+    }
+
+    pub fn is_over(&self) -> bool {
+        matches!(self.w.state, TurnState::GameOver(_))
+    }
+
+    pub fn ending(&self) -> Option<&Ending> {
+        match &self.w.state {
+            TurnState::GameOver(e) => Some(e),
+            _ => None,
+        }
+    }
+
+    pub fn message_log(&self) -> &[String] {
+        &self.w.message_log
+    }
+
+    pub(crate) fn rng(&mut self) -> &mut Rng {
+        &mut self.w.rng
+    }
+
+    pub(crate) fn obj(&self, id: ObjectId) -> Option<&Object> {
+        self.w.objects.get(id)
+    }
+
+    pub(crate) fn obj_mut(&mut self, id: ObjectId) -> Option<&mut Object> {
+        self.w.objects.get_mut(id)
+    }
+
+    pub(crate) fn mon(&self, id: MonsterId) -> Option<&Monster> {
+        self.w.monsters.get(id)
+    }
+
+    pub(crate) fn mon_mut(&mut self, id: MonsterId) -> Option<&mut Monster> {
+        self.w.monsters.get_mut(id)
+    }
+
+    pub(crate) fn otyp(&self, id: ObjectId) -> Option<ObjectKind> {
+        self.obj(id).map(|o| o.kind)
+    }
+
+    pub(crate) fn kind_of(&self, id: &str) -> ObjectKind {
+        self.cat.object_id(id).unwrap_or_else(|| panic!("catalog lacks object {id}"))
+    }
+
+    pub(crate) fn mkind_of(&self, id: &str) -> MonsterKind {
+        self.cat.monster_id(id).unwrap_or_else(|| panic!("catalog lacks monster {id}"))
+    }
+
+    pub(crate) fn is_kind(&self, obj: ObjectId, id: &str) -> bool {
+        self.otyp(obj).is_some_and(|k| self.cat.object(k).id == id)
+    }
+
+    pub(crate) fn hero_alignment(&self) -> Alignment {
+        self.w.hero.alignment
+    }
+
+    pub(crate) fn hero_gender(&self) -> Gender {
+        self.w.hero.gender
+    }
+}
+
+fn choice_fits(kind: &PromptKind, c: &Choice) -> bool {
+    match (kind, c) {
+        (PromptKind::Direction { vertical }, Choice::Aim(a)) => *vertical || matches!(a, crate::geom::Aim::Dir(_)),
+        (PromptKind::Direction { .. }, Choice::Dir(_)) => true,
+        (PromptKind::YesNo, Choice::Yes | Choice::No) => true,
+        (PromptKind::Item { options }, Choice::Item(id)) => options.iter().any(|o| o.id == *id),
+        (PromptKind::Menu { multiple: true, options }, Choice::Items(ids)) => {
+            ids.iter().all(|id| options.iter().any(|o| o.object == Some(*id)))
+        }
+        (PromptKind::Menu { options, .. }, Choice::Index(i)) => options.iter().any(|o| o.index == *i),
+        (PromptKind::Text, Choice::Text(_)) => true,
+        _ => false,
+    }
+}

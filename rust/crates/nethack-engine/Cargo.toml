@@ -1,0 +1,13 @@
+[package]
+name = "nethack-engine"
+description = "NetHack rules as a turn-based library: commands in, events and a perception-filtered view out"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[dependencies]
+nethack-content.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+mlua.workspace = true
