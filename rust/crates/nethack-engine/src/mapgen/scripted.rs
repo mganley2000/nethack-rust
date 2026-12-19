@@ -106,7 +106,7 @@ impl Game {
     /// on: special room contents, traps, objects, monsters, gold, timers.
     pub(crate) fn apply_built(&mut self, built: &Built) {
         for sr in &built.special_rooms {
-            let Some(r) = self.lvl().rooms.iter().position(|r| r.lx == sr.at.x && r.ly == sr.at.y) else { continue };
+            let Some(r) = self.lvl().rooms.iter().position(|r| (r.lx, r.ly, r.hx, r.hy) == (sr.at.x, sr.at.y, sr.hi.x, sr.hi.y)) else { continue };
             self.lvl_mut().rooms[r].kind = sr.kind;
             if !sr.filled {
                 continue;

@@ -105,8 +105,10 @@ pub(crate) struct LevRegion {
 /// A room that needs stocking once the game can make monsters.
 #[derive(Debug, Clone)]
 pub(crate) struct SpecialRoom {
-    /// Top-left of the interior, which identifies the room after sorting.
+    /// Corners of the interior, which identify the room after sorting (a
+    /// subroom may share its parent's top-left).
     pub at: Pos,
+    pub hi: Pos,
     pub kind: RoomKind,
     pub filled: bool,
 }
@@ -647,7 +649,7 @@ fn des_room(lua: &Lua, st: &St, v: Vec<Value>) -> mlua::Result<bool> {
         }
         if kind != RoomKind::Ordinary {
             let r = &s.level.rooms[idx];
-            s.out.special_rooms.push(SpecialRoom { at: Pos::new(r.lx, r.ly), kind, filled: tint(&t, "filled").is_none_or(|f| f != 0) });
+            s.out.special_rooms.push(SpecialRoom { at: Pos::new(r.lx, r.ly), hi: Pos::new(r.hx, r.hy), kind, filled: tint(&t, "filled").is_none_or(|f| f != 0) });
         }
         idx
     };
@@ -830,7 +832,7 @@ fn des_region(lua: &Lua, st: &St, v: Vec<Value>) -> mlua::Result<()> {
         }
         if kind != RoomKind::Ordinary {
             let filled = tbool(&t, "filled").unwrap_or(false);
-            s.out.special_rooms.push(SpecialRoom { at: lo, kind, filled });
+            s.out.special_rooms.push(SpecialRoom { at: lo, hi, kind, filled });
         }
         idx
     };

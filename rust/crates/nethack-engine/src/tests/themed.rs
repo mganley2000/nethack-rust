@@ -15,7 +15,7 @@ use crate::game::default_data_dir;
 use crate::geom::{Aim, Dir};
 use crate::gen::MakeOpts;
 use crate::magic::zap::Source;
-use crate::world::{EngraveKind, ExclusionKind, LevelKey, LevelTimerKind, TrapKind};
+use crate::world::{EngraveKind, ExclusionKind, LevelKey, LevelTimerKind, RoomKind, ShopKind, TrapKind};
 
 fn vanilla(seed: u64) -> Option<Game> {
     let dat = default_data_dir()?;
@@ -205,6 +205,28 @@ fn water_vaults_are_sealed_and_excluded() {
         .filter(|o| g.is_kind(*o, "CHEST"))
         .count();
     assert_eq!(chests, 4);
+}
+
+#[test]
+fn twin_businesses_open_two_shops() {
+    let mut found = false;
+    for seed in 13..=16 {
+        let Some(mut g) = themed(seed, Some("Twin businesses"), None) else { return };
+        let hit = first_level(&mut g, |g, k| {
+            let lvl = g.level(k).unwrap();
+            assert!(lvl.rooms.iter().all(|r| !r.themed || !matches!(r.kind, RoomKind::Shop(_))), "a themed room became a shop");
+            (0..lvl.rooms.len()).find(|p| {
+                let kids: Vec<_> = lvl.rooms.iter().filter(|r| r.parent == Some(*p)).collect();
+                let shops = kids.iter().filter(|r| matches!(r.kind, RoomKind::Shop(ShopKind::Weapons | ShopKind::Armor)) && r.keeper.is_some()).count();
+                lvl.rooms[*p].themed && kids.len() == 2 && shops == 2
+            })
+        });
+        if hit.is_some() {
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "no level had the twin shops, each with a keeper");
 }
 
 #[test]
