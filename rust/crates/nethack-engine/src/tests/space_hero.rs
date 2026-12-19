@@ -184,7 +184,7 @@ fn pets_swap_places() {
     let out = submit(&mut g, Command::Move(Dir::E));
     assert!(said(&out, "You swap places with your little dog."), "{:?}", messages(&out));
     assert_eq!(g.hero().pos, at(3, 1));
-    assert_eq!(g.mon(id).unwrap().pos, at(2, 1));
+    assert!(out.events.contains(&GameEvent::MonsterMoved { id, from: at(3, 1), to: at(2, 1) }));
 }
 
 #[test]

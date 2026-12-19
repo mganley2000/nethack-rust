@@ -1,33 +1,66 @@
-//! Item verbs. Wearing is here so far; pickup, drop, and the rest follow.
+//! Item verbs: picking up, dropping, wielding, and wearing.
 
-use nethack_content::ArmorCategory;
+mod pickup;
+mod wear;
 
-use crate::game::Game;
+use crate::command::{ItemOption, Prompt, PromptKind};
+use crate::game::{Act, Game};
 use crate::ids::ObjectId;
 
 impl Game {
-    /// Put on armor without a delay or messages (starting inventory).
-    /// Returns false if the slot is taken or the armor cannot go on.
-    pub(crate) fn equip_armor_silently(&mut self, id: ObjectId) -> bool {
-        let Some(category) = self.otyp(id).and_then(|k| self.cat.object(k).armor) else { return false };
-        let two_handed = self.w.hero.equipment.weapon.and_then(|w| self.otyp(w)).is_some_and(|k| self.cat.object(k).big);
-        let eq = &mut self.w.hero.equipment;
-        if category == ArmorCategory::Shield && two_handed {
-            return false;
+    /// Ask which inventory item to use, offering those that pass `fits`.
+    /// With nothing suitable, says "You don't have anything to {verb}."
+    pub(crate) fn ask_item(&mut self, question: &str, verb: &str, fits: impl Fn(&Game, ObjectId) -> bool) -> Act {
+        let options: Vec<ItemOption> = self
+            .w
+            .hero
+            .inventory
+            .iter()
+            .copied()
+            .filter(|id| fits(self, *id))
+            .filter_map(|id| Some(ItemOption { id, letter: self.obj(id)?.inv_letter?, label: self.doname(id) }))
+            .collect();
+        if options.is_empty() {
+            self.msg(format!("You don't have anything to {verb}."));
+            return Act::Free;
         }
-        let slot = match category {
-            ArmorCategory::Suit => &mut eq.suit,
-            ArmorCategory::Shield => &mut eq.shield,
-            ArmorCategory::Helm => &mut eq.helm,
-            ArmorCategory::Gloves => &mut eq.gloves,
-            ArmorCategory::Boots => &mut eq.boots,
-            ArmorCategory::Cloak => &mut eq.cloak,
-            ArmorCategory::Shirt => &mut eq.shirt,
+        Act::Ask(Prompt { text: question.to_string(), kind: PromptKind::Item { options } })
+    }
+
+    /// The item is still in the hero's pack (an answer may be stale).
+    pub(crate) fn carried(&self, id: ObjectId) -> bool {
+        self.w.hero.inventory.contains(&id)
+    }
+
+    /// "a - a dagger." after an item changes hands (`prinv()`).
+    pub(crate) fn print_inventory_line(&mut self, id: ObjectId) {
+        let Some(letter) = self.obj(id).and_then(|o| o.inv_letter) else { return };
+        let line = format!("{letter} - {}.", self.doname(id));
+        self.msg(line);
+    }
+
+    /// `encumber_msg()`: report a change in how burdened the hero is.
+    pub(crate) fn encumbrance_message(&mut self, before: i32) {
+        let now = self.encumbrance();
+        if now == before {
+            return;
+        }
+        let text = if now > before {
+            match now {
+                1 => "Your movements are slowed slightly because of your load.",
+                2 => "You rebalance your load.  Movement is difficult.",
+                3 => "You stagger under your heavy load.  Movement is very hard.",
+                4 => "You can barely move a handspan with this load!",
+                _ => "You can't even move a handspan with this load!",
+            }
+        } else {
+            match now {
+                0 => "Your movements are now unencumbered.",
+                1 => "Your movements are only slowed slightly by your load.",
+                2 => "You rebalance your load.  Movement is still difficult.",
+                _ => "You stagger under your load.  Movement is still very hard.",
+            }
         };
-        if slot.is_some() {
-            return false;
-        }
-        *slot = Some(id);
-        true
+        self.msg(text);
     }
 }

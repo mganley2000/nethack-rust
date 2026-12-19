@@ -1,0 +1,250 @@
+//! A monster attacks the hero (`src/mhitu.c`).
+
+use nethack_content::{Attack, AttackType, Attribute, DamageType, Property};
+
+use crate::event::{Actor, GameEvent};
+use crate::game::Game;
+use crate::ids::MonsterId;
+use crate::naming::capitalize;
+
+/// `AC_VALUE()`: negative AC helps by a random amount.
+fn ac_value(ac: i32, rng: &mut crate::rng::Rng) -> i32 {
+    if ac >= 0 {
+        ac
+    } else {
+        -rng.rnd(-ac)
+    }
+}
+
+fn hit_verb(at: AttackType) -> &'static str {
+    match at {
+        AttackType::Bite => "bites!",
+        AttackType::Kick => "kicks!",
+        AttackType::Sting => "stings!",
+        AttackType::Butt => "butts!",
+        AttackType::Touch => "touches you!",
+        AttackType::Tentacle => "tentacles suck you!",
+        AttackType::Hug => "squeezes you!",
+        _ => "hits!",
+    }
+}
+
+impl Game {
+    /// `mattacku()`: every melee attack in the monster's table.
+    pub(crate) fn monster_attacks_hero(&mut self, id: MonsterId) {
+        let Some(m) = self.mon(id).cloned() else { return };
+        let attacks = self.cat.monster(m.kind).attacks.clone();
+        for (i, a) in attacks.iter().enumerate() {
+            if self.is_over() || self.mon(id).is_none() {
+                return;
+            }
+            let melee = matches!(
+                a.at,
+                AttackType::Claw
+                    | AttackType::Bite
+                    | AttackType::Kick
+                    | AttackType::Butt
+                    | AttackType::Touch
+                    | AttackType::Sting
+                    | AttackType::Hug
+                    | AttackType::Tentacle
+                    | AttackType::Weapon
+            );
+            if !melee {
+                continue;
+            }
+            let ac = self.hero_ac();
+            let mut tmp = ac_value(ac, &mut self.w.rng) + 10 + m.mlevel;
+            if self.w.helpless > 0 {
+                tmp += 4;
+            }
+            if self.hero_has(Property::Invis) && !self.cat.monster(m.kind).has(nethack_content::MonFlag::SeeInvis) {
+                tmp -= 2;
+            }
+            if m.trapped.is_some() {
+                tmp -= 2;
+            }
+            if a.at == AttackType::Weapon {
+                if let Some(o) = m.wielded.and_then(|w| self.obj(w)) {
+                    tmp += o.spe + self.cat.object(o.kind).oc1;
+                }
+            }
+            let roll = self.rng().rnd(20 + i as i32);
+            let name = capitalize(&self.mon_nam(id));
+            if tmp.max(1) <= roll {
+                self.msg(format!("{name} misses."));
+                self.event(GameEvent::Attack { attacker: Actor::Monster(id), defender: Actor::Hero, hit: false, damage: 0 });
+                continue;
+            }
+            self.monster_hits_hero(id, a, &name);
+        }
+    }
+
+    /// `hitmu()`.
+    fn monster_hits_hero(&mut self, id: MonsterId, a: &Attack, name: &str) {
+        let Some(m) = self.mon(id).cloned() else { return };
+        let mut dmg = self.attack_damage(m.mlevel, a);
+        if a.at == AttackType::Weapon {
+            if let Some(w) = m.wielded {
+                let hero_kind = self.hero_species();
+                dmg += self.weapon_damage(w, hero_kind);
+                if self.can_see_monster(id) {
+                    self.msg(format!("{name} swings {}.", self.monster_weapon_name(id, w)));
+                }
+            }
+        }
+        self.msg(format!("{name} {}", hit_verb(a.at)));
+        let resisted = |g: &Game, p: Property| g.hero_has(p);
+        match a.ad {
+            DamageType::Fire if resisted(self, Property::FireRes) => {
+                self.msg("You're not affected.");
+                dmg = 0;
+            }
+            DamageType::Cold if resisted(self, Property::ColdRes) => {
+                self.msg("You're not affected.");
+                dmg = 0;
+            }
+            DamageType::Elec if resisted(self, Property::ShockRes) => {
+                self.msg("You're not affected.");
+                dmg = 0;
+            }
+            DamageType::Acid => {
+                if resisted(self, Property::AcidRes) {
+                    dmg = 0;
+                } else {
+                    self.msg("You are covered in acid!  It burns!");
+                }
+            }
+            DamageType::Sleep => {
+                if !resisted(self, Property::SleepRes) && self.w.helpless == 0 && self.rng().rn2(5) == 0 {
+                    self.msg("You are put to sleep!");
+                    let t = self.rng().rnd(10);
+                    self.make_helpless(t, "You wake up.");
+                }
+            }
+            DamageType::Paralyze => {
+                if self.w.helpless == 0 && self.rng().rn2(3) == 0 {
+                    if resisted(self, Property::FreeAction) {
+                        self.msg("You momentarily stiffen.");
+                    } else {
+                        self.msg("You are frozen!");
+                        let t = self.rng().rnd(10);
+                        self.make_helpless(t, "You can move again.");
+                    }
+                }
+            }
+            DamageType::Stun => {
+                let t = self.rng().rnd(4);
+                self.w.hero.props.add_timeout(Property::Stunned, t);
+                self.msg("You stagger...");
+            }
+            DamageType::Confuse => {
+                if self.rng().rn2(4) == 0 {
+                    let t = self.rng().rn1(3, 2);
+                    self.w.hero.props.add_timeout(Property::Confusion, t);
+                    self.msg("You feel confused!");
+                }
+            }
+            DamageType::Blind => {
+                if !self.blind() {
+                    self.msg("You can't see!");
+                }
+                self.w.hero.props.add_timeout(Property::Blinded, dmg.max(1));
+                dmg = 0;
+            }
+            DamageType::DrainStr => {
+                if self.rng().rn2(8) == 0 {
+                    self.poison_hero(name, Attribute::Str);
+                }
+            }
+            DamageType::DrainDex => {
+                if self.rng().rn2(8) == 0 {
+                    self.poison_hero(name, Attribute::Dex);
+                }
+            }
+            DamageType::DrainCon => {
+                if self.rng().rn2(8) == 0 {
+                    self.poison_hero(name, Attribute::Con);
+                }
+            }
+            DamageType::Stone => {
+                if self.rng().rn2(3) == 0 {
+                    self.msg("You hear a hissing!");
+                    if !resisted(self, Property::StoneRes) && self.w.hero.props.timed(Property::Stoned) == 0 && self.rng().rn2(10) == 0 {
+                        self.w.hero.props.set_timeout(Property::Stoned, 5);
+                    }
+                }
+            }
+            DamageType::DrainLife => {
+                if self.rng().rn2(3) == 0 && !resisted(self, Property::DrainRes) {
+                    self.lose_level();
+                }
+            }
+            _ => {}
+        }
+        if self.hero_has(Property::HalfPhdam) && a.ad == DamageType::Phys {
+            dmg = (dmg + 1) / 2;
+        }
+        self.event(GameEvent::Attack { attacker: Actor::Monster(id), defender: Actor::Hero, hit: true, damage: dmg });
+        let killer = self.killer_name(id);
+        self.hurt_hero(dmg, &killer);
+    }
+
+    fn hero_species(&self) -> nethack_content::MonsterKind {
+        match &self.w.hero.polymorph {
+            Some(f) => f.kind,
+            None => {
+                let id = &self.cat.races[self.w.hero.race].monster;
+                self.cat.monster_id(id).unwrap_or(nethack_content::MonsterKind(0))
+            }
+        }
+    }
+
+    /// "her dagger", for "The gnome swings her dagger."
+    fn monster_weapon_name(&self, id: MonsterId, w: crate::ids::ObjectId) -> String {
+        let whose = match self.pronoun(id) {
+            "she" => "her",
+            "he" => "his",
+            _ => "its",
+        };
+        format!("{whose} {}", self.xname(w))
+    }
+
+    /// `poisoned()`: lose a point of an attribute, or take extra damage.
+    fn poison_hero(&mut self, source: &str, attr: Attribute) {
+        self.msg(format!("{source}'s attack was poisoned!"));
+        if self.hero_has(Property::PoisonRes) {
+            self.msg("The poison doesn't seem to affect you.");
+            return;
+        }
+        if self.rng().rn2(30) == 0 {
+            let lost = self.rng().d(6, 6);
+            self.hurt_hero(lost, "poison");
+        } else if self.w.hero.attr(attr) > 3 {
+            *self.w.hero.attr_mut(attr) -= 1;
+            let what = match attr {
+                Attribute::Str => "weaker",
+                Attribute::Dex => "clumsy",
+                Attribute::Con => "very sick",
+                _ => "worse",
+            };
+            self.msg(format!("You feel {what}!"));
+        }
+    }
+
+    /// `losexp()`: drained at level 1 is fatal.
+    fn lose_level(&mut self) {
+        let h = &mut self.w.hero;
+        if h.xlevel <= 1 {
+            self.hero_dies("killed by life drainage", crate::command::EndKind::Died);
+            return;
+        }
+        let old = h.xlevel;
+        h.xlevel -= 1;
+        h.exp = crate::hero::exp_for_level(h.xlevel) - 1;
+        let hp_loss = (h.hpmax / old).max(1);
+        h.hpmax = (h.hpmax - hp_loss).max(1);
+        h.hp = h.hp.min(h.hpmax);
+        self.msg(format!("Goodbye level {old}."));
+    }
+}

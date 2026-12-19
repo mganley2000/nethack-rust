@@ -22,6 +22,11 @@ impl Game {
             Close(Some(d)) => self.close_door(d),
             GoUp => self.climb(true),
             GoDown => self.climb(false),
+            PickUp(chosen) => self.pick_up(chosen),
+            Drop(item) => self.drop_item(item),
+            Wield(item) => self.wield(item),
+            Wear(item) => self.wear(item),
+            TakeOff(item) => self.take_off(item),
             Choose(_) | Cancel => Act::Free,
             _ => {
                 self.msg("That command is not available yet.");

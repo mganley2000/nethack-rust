@@ -2,8 +2,10 @@
 //! against the events and view they produce.
 
 mod dungeon;
+mod items_combat;
 mod roles;
 mod scaffold;
+mod soak;
 mod space_hero;
 
 use std::sync::Arc;
