@@ -191,6 +191,12 @@ impl Game {
         }
     }
 
+    /// `little_to_big()`.
+    pub(crate) fn bigger_form(&self, kind: nethack_content::MonsterKind) -> Option<nethack_content::MonsterKind> {
+        let id = &self.cat.monster(kind).id;
+        GROWS_INTO.iter().find(|(from, _)| from == id).and_then(|(_, to)| self.cat.monster_id(to))
+    }
+
     /// `grow_up()`: a monster that kills gains hit points and maybe a level.
     pub(crate) fn pet_grows_from_kill(&mut self, killer: MonsterId, victim: MonsterId) {
         let Some(vlev) = self.mon(victim).map(|v| v.mlevel) else { return };

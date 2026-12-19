@@ -81,6 +81,28 @@ pub struct Monster {
     pub holding_hero: bool,
     /// Peaceful monster that has seen the hero do something hostile.
     pub angered: bool,
+    #[serde(default)]
+    pub weapon_check: crate::monitems::WeaponCheck,
+    /// Picked something up; try wearing it next turn (`I_SPECIAL`).
+    #[serde(default)]
+    pub check_gear: bool,
+    /// Has zapped an attack wand before (`mwandexp`); the first shot misses.
+    #[serde(default)]
+    pub wand_exp: bool,
+    /// Resistances it has seen the hero show (`mseenres`, `M_SEEN_*`).
+    #[serde(default)]
+    pub seen_res: u16,
+}
+
+/// `M_SEEN_*` bits for [`Monster::seen_res`].
+pub mod seen {
+    pub const MAGR: u16 = 1;
+    pub const REFL: u16 = 2;
+    pub const FIRE: u16 = 4;
+    pub const COLD: u16 = 8;
+    pub const SLEEP: u16 = 16;
+    pub const ELEC: u16 = 32;
+    pub const ACID: u16 = 64;
 }
 
 impl Monster {
@@ -116,6 +138,10 @@ impl Monster {
             trapped: None,
             holding_hero: false,
             angered: false,
+            weapon_check: Default::default(),
+            check_gear: false,
+            wand_exp: false,
+            seen_res: 0,
         }
     }
 

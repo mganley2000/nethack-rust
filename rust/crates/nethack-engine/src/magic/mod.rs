@@ -6,7 +6,7 @@ mod spell;
 mod wish;
 mod zap;
 
-pub(crate) use zap::effect_name;
+pub(crate) use zap::{effect_name, ray_name, Source};
 
 use crate::game::Game;
 

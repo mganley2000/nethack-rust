@@ -19,7 +19,7 @@ const LOCK_TOOLS: &[&str] = &["SKELETON_KEY", "LOCK_PICK", "CREDIT_CARD"];
 const BAGS: &[&str] = &["SACK", "OILSKIN_SACK", "BAG_OF_HOLDING", "BAG_OF_TRICKS"];
 
 impl Game {
-    fn kind_id(&self, id: ObjectId) -> String {
+    pub(crate) fn kind_id(&self, id: ObjectId) -> String {
         self.otyp(id).map(|k| self.cat.object(k).id.clone()).unwrap_or_default()
     }
 

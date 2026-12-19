@@ -301,6 +301,7 @@ impl Game {
             interrupted: false,
             deferred: None,
             effect_took: false,
+            buzz_force_miss: false,
         };
 
         g.add_bones(cfg.bones.clone());

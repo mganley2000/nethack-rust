@@ -2,8 +2,10 @@
 //! deaths, and experience (`src/uhitm.c`, `src/mhitu.c`, `src/mhitm.c`,
 //! `src/weapon.c`, `src/exper.c`, `src/mon.c`).
 
+mod mcastu;
 mod mhitm;
 mod mhitu;
+mod mthrow;
 mod ranged;
 mod throw;
 mod uhitm;
@@ -218,10 +220,15 @@ impl Game {
         let Some(m) = self.mon(id).cloned() else { return };
         let seen = self.can_see_monster(id);
         let name = self.mon_nam(id);
+        if by == Killer::Hero {
+            let verb = if self.cat.monster(m.kind).has(MonFlag::Undead) { "destroy" } else { "kill" };
+            self.msg(format!("You {verb} {name}!"));
+        }
+        if self.monster_life_saved(id) {
+            return;
+        }
         match by {
             Killer::Hero => {
-                let verb = if self.cat.monster(m.kind).has(MonFlag::Undead) { "destroy" } else { "kill" };
-                self.msg(format!("You {verb} {name}!"));
                 let exp = self.experience_for(id);
                 self.w.hero.kills += 1;
                 if m.is_tame() {

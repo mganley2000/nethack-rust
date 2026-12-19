@@ -1,6 +1,6 @@
 //! Monster creation (`src/makemon.c`).
 
-use nethack_content::{AttackType, GenFlag, MonFlag, MonsterClass, MonsterKind, Size};
+use nethack_content::{GenFlag, MonFlag, MonsterClass, MonsterKind};
 
 use crate::entity::Monster;
 use crate::game::Game;
@@ -241,84 +241,6 @@ impl Game {
         let odds = if self.depth() > 25 { 50 } else { 70 };
         if self.rng().rn2(odds) == 0 {
             self.spawn_random_monster(None);
-        }
-    }
-
-    /// `m_initweap()` and `m_initinv()`, simplified by class.
-    fn monster_gear(&mut self, id: MonsterId) {
-        let Some(m) = self.mon(id) else { return };
-        let def = self.cat.monster(m.kind).clone();
-        let mut items: Vec<&str> = Vec::new();
-        if def.attack(AttackType::Weapon).is_some() {
-            let r = self.rng().rn2(8);
-            match def.class {
-                MonsterClass::Humanoid if def.has(MonFlag::Dwarf) => {
-                    items.push(if self.rng().rn2(4) == 0 { "DWARVISH_MATTOCK" } else { "AXE" });
-                    if self.rng().rn2(3) == 0 {
-                        items.push("PICK_AXE");
-                    }
-                    if self.rng().rn2(2) == 0 {
-                        items.push("DWARVISH_IRON_HELM");
-                    }
-                }
-                MonsterClass::Gnome => items.push(match r {
-                    0..=2 => "DAGGER",
-                    3 => "CROSSBOW",
-                    4 => "AKLYS",
-                    _ => "BOW",
-                }),
-                MonsterClass::Orc => items.push(if r < 4 { "ORCISH_DAGGER" } else { "SCIMITAR" }),
-                MonsterClass::Kobold => items.push(if r < 4 { "SPEAR" } else { "ORCISH_DAGGER" }),
-                MonsterClass::Centaur => {
-                    items.push("BOW");
-                    items.push("ARROW");
-                }
-                MonsterClass::Human if def.has(MonFlag::Merc) => items.push(if r < 4 { "SHORT_SWORD" } else { "SPEAR" }),
-                MonsterClass::Human if def.id == "SHOPKEEPER" => {}
-                _ => items.push(match r {
-                    0 => "DAGGER",
-                    1 => "KNIFE",
-                    2 => "SPEAR",
-                    3 => "SHORT_SWORD",
-                    4 => "CLUB",
-                    5 => "MACE",
-                    6 => "AXE",
-                    _ => "DAGGER",
-                }),
-            }
-        }
-        if def.class == MonsterClass::Leprechaun {
-            let amount = self.random_gold_amount();
-            let k = self.kind_of("GOLD_PIECE");
-            let o = self.make_object(k, false);
-            self.obj_mut(o).expect("obj").quantity = amount;
-            self.give_monster(o, id);
-        }
-        if def.id == "SOLDIER" || def.id == "WATCHMAN" {
-            items.push("LEATHER_ARMOR");
-        }
-        for name in items {
-            let Some(k) = self.cat.object_id(name) else { continue };
-            let o = self.make_object(k, true);
-            if self.cat.object(k).id == "ARROW" || self.cat.object(k).id == "CROSSBOW_BOLT" {
-                let q = self.rng().rn1(6, 6);
-                self.obj_mut(o).expect("obj").quantity = q;
-            }
-            self.give_monster(o, id);
-            let def_o = self.cat.object(k).clone();
-            if def_o.class == nethack_content::ObjectClass::Weapon && !def_o.ammo {
-                let m = self.mon_mut(id).expect("monster");
-                if m.wielded.is_none() {
-                    m.wielded = Some(o);
-                }
-            } else if def_o.class == nethack_content::ObjectClass::Armor {
-                self.mon_mut(id).expect("monster").worn.push(o);
-            }
-        }
-        if def.size >= Size::Large && self.rng().rn2(50) == 0 {
-            if let Some(o) = self.make_random_object(Some(nethack_content::ObjectClass::Gem)) {
-                self.give_monster(o, id);
-            }
         }
     }
 

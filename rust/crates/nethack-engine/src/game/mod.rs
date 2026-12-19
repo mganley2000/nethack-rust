@@ -181,12 +181,14 @@ pub struct Game {
     pub(crate) deferred: Option<(Prompt, crate::asks::PendingEffect)>,
     /// Set by an effect's answer that itself takes the hero's move.
     pub(crate) effect_took: bool,
+    /// The ray being fired cannot hit the hero (`buzz_force_miss()`).
+    pub(crate) buzz_force_miss: bool,
 }
 
 impl Game {
     /// A game around restored state; vision is recomputed by the caller.
     pub(crate) fn from_world(w: World, cat: Arc<Catalog>) -> Game {
-        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false, deferred: None, effect_took: false }
+        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false, deferred: None, effect_took: false, buzz_force_miss: false }
     }
 
     pub fn catalog(&self) -> &Catalog {

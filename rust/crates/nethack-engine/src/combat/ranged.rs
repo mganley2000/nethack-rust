@@ -152,32 +152,6 @@ impl Game {
         }
     }
 
-    /// `castmu()`: a spellcaster's melee-range spell.
-    pub(crate) fn monster_casts(&mut self, id: MonsterId, a: &Attack) {
-        let Some(m) = self.mon(id).cloned() else { return };
-        let name = capitalize(&self.mon_nam(id));
-        let ml = m.mlevel;
-        if m.cancelled || ml == 0 || self.rng().rn2(ml * 10) < if m.confused { 100 } else { 20 } {
-            if self.can_see_monster(id) {
-                self.msg(format!("The air crackles around {}.", self.mon_nam(id)));
-            }
-            return;
-        }
-        if self.can_see_monster(id) {
-            self.msg(format!("{name} casts a spell!"));
-        }
-        let mut dmg = self.rng().d(ml / 2 + 1, 6);
-        if self.hero_has(Property::Antimagic) {
-            dmg = (dmg + 1) / 2;
-        }
-        match a.ad {
-            DamageType::ClericSpell => self.msg("Your skin itches badly for a moment."),
-            _ => self.msg(if dmg > 15 { "Your brain is on fire!" } else { "You get a bad headache!" }),
-        }
-        let k = self.killer_name(id);
-        self.hurt_hero(dmg, &k);
-    }
-
     /// `passive()`: what hitting a monster does back to the hero.
     pub(crate) fn passive_defense(&mut self, def: &MonsterDef, mlevel: i32, hit: bool, alive: bool, name: &str, bare_handed: bool) {
         for a in def.attacks.iter().filter(|a| a.at == AttackType::None) {

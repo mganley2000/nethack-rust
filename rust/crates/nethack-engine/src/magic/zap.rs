@@ -53,7 +53,7 @@ fn ray_kind(effect: &str) -> Option<RayKind> {
     })
 }
 
-fn ray_name(kind: RayKind, source: Source) -> &'static str {
+pub(crate) fn ray_name(kind: RayKind, source: Source) -> &'static str {
     match (kind, source) {
         (RayKind::MagicMissile, _) => "magic missile",
         (RayKind::Fire, Source::Spell) => "fireball",
@@ -654,6 +654,14 @@ impl Game {
             if let Some(m) = self.monster_at(p) {
                 let ac = self.monster_ac(m);
                 if zap_hit(ac, &mut self.w.rng) {
+                    if let Some(what) = self.monster_reflects(m) {
+                        if self.can_see_monster(m) {
+                            self.msg(format!("But it reflects from {}'s {what}!", self.mon_nam(m)));
+                        }
+                        dx = -dx;
+                        dy = -dy;
+                        continue;
+                    }
                     self.ray_hits_monster(kind, name, dice, m, level, by);
                     range -= 2;
                 } else if self.can_see_monster(m) {
@@ -661,12 +669,14 @@ impl Game {
                 }
             } else if p == self.w.hero.pos {
                 let ac = self.hero_ac();
-                if zap_hit(ac, &mut self.w.rng) {
+                if !self.buzz_force_miss && zap_hit(ac, &mut self.w.rng) {
                     if self.hero_has(Property::Reflecting) {
                         self.msg("But it reflects from you!");
+                        self.monsters_see_resist(crate::entity::monster::seen::REFL, true);
                         dx = -dx;
                         dy = -dy;
                     } else {
+                        self.monsters_see_resist(crate::entity::monster::seen::REFL, false);
                         self.ray_hits_hero(kind, name, dice);
                         if self.is_over() {
                             break;
@@ -747,8 +757,22 @@ impl Game {
 
     /// `zhitu()`.
     pub(crate) fn ray_hits_hero(&mut self, kind: RayKind, name: &str, dice: i32) {
+        use crate::entity::monster::seen;
         let killer = crate::naming::an(name);
         let mut dmg = 0;
+        let watched = match kind {
+            RayKind::MagicMissile | RayKind::Death => Some((seen::MAGR, Property::Antimagic)),
+            RayKind::Fire => Some((seen::FIRE, Property::FireRes)),
+            RayKind::Cold => Some((seen::COLD, Property::ColdRes)),
+            RayKind::Lightning => Some((seen::ELEC, Property::ShockRes)),
+            RayKind::Sleep => Some((seen::SLEEP, Property::SleepRes)),
+            RayKind::Acid => Some((seen::ACID, Property::AcidRes)),
+            _ => None,
+        };
+        if let Some((bit, res)) = watched {
+            let resisted = self.hero_has(res);
+            self.monsters_see_resist(bit, resisted);
+        }
         match kind {
             RayKind::MagicMissile => {
                 if self.hero_has(Property::Antimagic) {

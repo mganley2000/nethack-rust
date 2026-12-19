@@ -9,6 +9,17 @@ use crate::geom::Pos;
 use crate::ids::MonsterId;
 use crate::world::{DoorState, Terrain};
 
+/// What `m_move()` did (`MMOVE_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MoveStatus {
+    Nothing,
+    Moved,
+    Died,
+    /// Did something else instead, such as picking up an item.
+    Done,
+    NoMoves,
+}
+
 /// Which way a move should take the monster relative to its goal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Approach {
@@ -42,8 +53,7 @@ impl Game {
 
     /// One action for a monster with movement left (`dochug()`).
     pub(crate) fn monster_turn(&mut self, id: MonsterId) {
-        let Some(m) = self.mon(id).cloned() else { return };
-        if m.asleep {
+        let Some(m) = self.mon(id).cloned() else { return };        if m.asleep {
             self.maybe_wake(id);
             return;
         }
@@ -73,51 +83,172 @@ impl Game {
             self.shopkeeper_turn(id);
             return;
         }
-        if m.peaceful {
-            if self.rng().rn2(3) == 0 {
-                self.step_monster(id, None, Approach::Random);
-            }
-            return;
-        }
-        let scared = self.scared_by_elbereth(id) && self.rng().rn2(7) != 0;
-        if scared {
-            let t = self.rng().rnd(10);
+        if m.check_gear {
             if let Some(mm) = self.mon_mut(id) {
-                mm.flee = mm.flee.max(t);
+                mm.check_gear = false;
+            }
+            self.m_dowear(id, false);
+            if self.mon(id).is_some_and(|mm| mm.frozen > 0) {
+                return;
             }
         }
-        if adjacent && m.flee == 0 && !scared {
-            self.monster_attacks_hero(id);
-            return;
-        }
-        if !adjacent && !scared && self.monster_ranged(id) {
-            return;
-        }
-        let def = self.cat.monster(m.kind);
+        let def = self.cat.monster(m.kind).clone();
         let hero_visible = !self.hero_has(Property::Invis) || def.has(MonFlag::SeeInvis);
-        if hero_visible && self.clear_line(m.pos, hero) {
+        if !m.peaceful && hero_visible && m.blinded == 0 && self.clear_line(m.pos, hero) {
             if let Some(mm) = self.mon_mut(id) {
                 mm.hero_seen_at = Some(hero);
             }
         }
-        let fleeing = scared || self.mon(id).is_some_and(|mm| mm.flee > 0);
-        let goal = self.mon(id).and_then(|mm| mm.hero_seen_at);
-        let how = match (goal, fleeing) {
-            _ if m.confused || m.stunned => Approach::Random,
-            (Some(_), true) => Approach::Away,
-            (Some(_), false) => Approach::Toward,
-            (None, _) => Approach::Random,
+        let mut scared = !m.peaceful && self.scared_by_elbereth(id) && self.rng().rn2(7) != 0;
+        if scared {
+            let t = if self.rng().rn2(7) != 0 { self.rng().rnd(10) } else { self.rng().rnd(100) };
+            if let Some(mm) = self.mon_mut(id) {
+                mm.flee = mm.flee.max(t);
+            }
+        }
+        if self.monster_uses_items(id) || self.mon(id).is_none() {
+            return;
+        }
+        let Some(m) = self.mon(id).cloned() else { return };
+        let dist2 = m.pos.dist2(hero);
+        let inrange = dist2 <= 64;
+        if !m.peaceful && inrange && dist2 <= 8 && def.attack(nethack_content::AttackType::Weapon).is_some() && m.weapon_check == crate::monitems::WeaponCheck::NeedWeapon {
+            let wields_pick = m.wielded.is_some_and(|w| self.is_kind(w, "PICK_AXE") || self.is_kind(w, "DWARVISH_MATTOCK"));
+            if !(scared && wields_pick) {
+                if let Some(mm) = self.mon_mut(id) {
+                    mm.weapon_check = crate::monitems::WeaponCheck::NeedHth;
+                }
+                if self.mon_wield_item(id) {
+                    return;
+                }
+            }
+        }
+        let mut nearby = m.pos.is_adjacent(hero);
+        let mut status = MoveStatus::Nothing;
+        let wanders = (m.invisible && self.rng().rn2(3) == 0) || (m.blinded > 0 && self.rng().rn2(4) == 0) || (def.has(MonFlag::Wander) && self.rng().rn2(4) == 0);
+        if !nearby || m.flee > 0 || scared || m.confused || m.stunned || m.peaceful || wanders {
+            if m.spec_cooldown == 0 && dist2 <= 49 && !m.peaceful && self.monster_casts_undirected(id) {
+                status = MoveStatus::Done;
+            } else {
+                status = self.m_move(id);
+            }
+            let Some(after) = self.mon(id).cloned() else { return };
+            if after.level != self.here() {
+                return;
+            }
+            nearby = after.pos.is_adjacent(self.w.hero.pos);
+            scared = scared && self.scared_by_elbereth(id);
+            if status == MoveStatus::Moved {
+                let ranged = self.ranged_attack_available(id) || def.attack(nethack_content::AttackType::Weapon).is_some();
+                if nearby || !ranged {
+                    return;
+                }
+            }
+        }
+        let panic = status == MoveStatus::NoMoves && scared;
+        let Some(m) = self.mon(id).cloned() else { return };
+        let inrange = m.pos.dist2(self.w.hero.pos) <= 64;
+        if status != MoveStatus::Done && !m.peaceful && ((inrange && !scared) || panic) {
+            if nearby {
+                self.monster_attacks_hero(id);
+            } else {
+                self.monster_ranged_attack(id);
+            }
+        }
+    }
+
+    /// `ranged_attk_available()`: breath, spit, gaze, or a ray spell.
+    pub(crate) fn ranged_attack_available(&self, id: MonsterId) -> bool {
+        let Some(m) = self.mon(id) else { return false };
+        self.cat.monster(m.kind).attacks.iter().any(|a| {
+            matches!(a.at, nethack_content::AttackType::Breath | nethack_content::AttackType::Spit | nethack_content::AttackType::Gaze)
+                || (a.at == nethack_content::AttackType::Magic && !matches!(a.ad, nethack_content::DamageType::MageSpell | nethack_content::DamageType::ClericSpell))
+        })
+    }
+
+    /// The ranged half of `mattacku()`: attack items, missiles, ray spells,
+    /// then breath, spit, and gaze.
+    fn monster_ranged_attack(&mut self, id: MonsterId) {
+        if self.monster_attacks_with_item(id) {
+            return;
+        }
+        let Some(m) = self.mon(id).cloned() else { return };
+        let attacks = self.cat.monster(m.kind).attacks.clone();
+        for a in &attacks {
+            if self.is_over() || self.mon(id).is_none() {
+                return;
+            }
+            match a.at {
+                nethack_content::AttackType::Weapon => {
+                    self.monster_throws(id);
+                }
+                nethack_content::AttackType::Magic => {
+                    self.buzzmu(id, a);
+                }
+                _ => {}
+            }
+        }
+        if self.mon(id).is_some() && !self.is_over() {
+            self.monster_ranged(id);
+        }
+    }
+
+    /// `m_move()` for ordinary hostile and peaceful monsters: approach,
+    /// flee, keep a ranged distance, or go after wanted items.
+    fn m_move(&mut self, id: MonsterId) -> MoveStatus {
+        let Some(m) = self.mon(id).cloned() else { return MoveStatus::Died };
+        let def = self.cat.monster(m.kind).clone();
+        let hero = self.w.hero.pos;
+        let mut goal = m.hero_seen_at;
+        let mut how = match goal {
+            _ if m.confused || m.stunned || m.peaceful => Approach::Random,
+            Some(_) if m.flee > 0 => Approach::Away,
+            Some(_) => Approach::Toward,
+            None => Approach::Random,
         };
+        if how == Approach::Toward && !m.peaceful && m.pos.dist2(hero) < 25 && self.clear_line(m.pos, hero) {
+            let has_launcher = self.select_rwep(id).is_some_and(|(o, l)| l.is_some_and(|l| l != o));
+            let pole = m.wielded.is_some_and(|w| self.otyp(w).is_some_and(|k| self.cat.object(k).skill.as_deref() == Some("P_POLEARMS"))) && m.pos.dist2(hero) <= 5;
+            let ranged = self.ranged_attack_available(id) && (m.hp < (m.hpmax + 1) / 3 || m.spec_cooldown == 0);
+            if has_launcher || pole || ranged {
+                how = Approach::Away;
+            }
+        }
+        if !m.peaceful || self.rng().rn2(10) == 0 {
+            let in_line = self.m_lined_up(id).is_some() && m.pos.dist(hero) <= self.str_score() / 2 + 1;
+            if how != Approach::Toward || !in_line {
+                if let Some(item) = self.item_goal(id) {
+                    if item == m.pos {
+                        return if self.monster_picks_up(id) { MoveStatus::Done } else { MoveStatus::Nothing };
+                    }
+                    goal = Some(item);
+                    how = Approach::Toward;
+                }
+            }
+        }
+        let from = m.pos;
+        let can_move = from.neighbors().any(|p| self.monster_can_enter(id, from, p));
+        if !can_move {
+            let unicorn = matches!(def.id.as_str(), "WHITE_UNICORN" | "GRAY_UNICORN" | "BLACK_UNICORN");
+            if !unicorn && self.monster_escapes_if_cornered(id) {
+                return MoveStatus::Done;
+            }
+            return MoveStatus::NoMoves;
+        }
         let moved = self.step_monster(id, goal, how);
+        let Some(after) = self.mon(id).cloned() else { return MoveStatus::Died };
         if let Some(mm) = self.mon_mut(id) {
             if mm.hero_seen_at == Some(mm.pos) {
                 mm.hero_seen_at = None;
             }
         }
-        if !moved && adjacent && !scared {
-            // Cornered while fleeing: fight back.
-            self.monster_attacks_hero(id);
+        if !moved {
+            return MoveStatus::Nothing;
         }
+        if after.level == self.here() && self.monster_picks_up(id) {
+            return MoveStatus::Done;
+        }
+        MoveStatus::Moved
     }
 
     /// `dog_move()`: eat, fight hostiles next to the pet, else stay near

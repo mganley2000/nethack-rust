@@ -33,6 +33,9 @@ impl Game {
     /// `mattacku()`: every melee attack in the monster's table.
     pub(crate) fn monster_attacks_hero(&mut self, id: MonsterId) {
         let Some(m) = self.mon(id).cloned() else { return };
+        if self.monster_attacks_with_item(id) {
+            return;
+        }
         let attacks = self.cat.monster(m.kind).attacks.clone();
         for (i, a) in attacks.iter().enumerate() {
             if self.is_over() || self.mon(id).is_none() {
@@ -44,8 +47,19 @@ impl Game {
                     continue;
                 }
                 AttackType::Magic => {
-                    self.monster_casts(id, a);
+                    self.castmu(id, a, true, true);
                     continue;
+                }
+                AttackType::Weapon => {
+                    let mm = self.mon(id).cloned().expect("attacker");
+                    if mm.weapon_check == crate::monitems::WeaponCheck::NeedWeapon || mm.wielded.is_none() {
+                        if let Some(x) = self.mon_mut(id) {
+                            x.weapon_check = crate::monitems::WeaponCheck::NeedHth;
+                        }
+                        if self.mon_wield_item(id) {
+                            return;
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -241,7 +255,7 @@ impl Game {
         }
     }
 
-    fn hero_species(&self) -> nethack_content::MonsterKind {
+    pub(crate) fn hero_species(&self) -> nethack_content::MonsterKind {
         match &self.w.hero.polymorph {
             Some(f) => f.kind,
             None => {

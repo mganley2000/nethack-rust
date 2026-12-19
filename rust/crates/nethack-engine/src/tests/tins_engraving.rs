@@ -55,7 +55,6 @@ fn bare_hands_take_a_while_then_ask_to_eat() {
     let mut g = arena("Valkyrie", ROOM);
     g.w.hero.equipment.weapon = None;
     let tin = newt_tin(&mut g, -6);
-    let before = g.w.hero.nutrition;
     let turn = g.w.turn;
     let out = submit(&mut g, Command::Eat(Some(tin)));
     assert!(said(&out, "It is not so easy to open this tin."));
@@ -63,6 +62,7 @@ fn bare_hands_take_a_while_then_ask_to_eat() {
     assert!(said(&out, "It smells like newts."));
     assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "Eat it?"));
     assert!(g.w.turn >= turn + 10, "opening by hand takes ten or more turns");
+    let before = g.w.hero.nutrition;
     let out = choose(&mut g, Choice::Yes).unwrap();
     assert!(said(&out, "You consume boiled newt."), "{:?}", messages(&out));
     assert!(g.obj(tin).is_none());

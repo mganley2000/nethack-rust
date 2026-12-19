@@ -5,6 +5,7 @@ mod catalog_ids;
 mod dungeon;
 mod items_combat;
 mod levels;
+mod monster_items;
 mod roles;
 mod saves;
 mod scaffold;

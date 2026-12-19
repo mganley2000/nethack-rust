@@ -266,6 +266,14 @@ impl Dungeon {
         self.branches.iter().find(|b| b.from == k && b.kind == LinkKind::NoDown).map(|b| b.to)
     }
 
+    /// The level whose down stairs lead here; `None` above the top.
+    pub fn above(&self, k: LevelKey) -> Option<LevelKey> {
+        if k.level > 1 {
+            return Some(LevelKey::new(k.dungeon, k.level - 1));
+        }
+        self.branches.iter().find(|b| b.to == k).map(|b| b.from)
+    }
+
     pub fn level_name(&self, k: LevelKey) -> String {
         let d = self.info(k.dungeon).map_or("the dungeon", |d| d.name.as_str());
         format!("{d}, level {}", k.level)
