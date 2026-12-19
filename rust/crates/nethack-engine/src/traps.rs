@@ -223,8 +223,13 @@ impl Game {
                 self.change_level(dest, Arrival::Random);
             }
             TrapKind::Teleport => {
+                let once = self.lvl().trap_at(self.w.hero.pos).is_some_and(|t| t.once);
                 if self.hero_has(Property::Antimagic) {
                     self.msg("You feel a wrenching sensation.");
+                } else if once {
+                    let here = self.w.hero.pos;
+                    self.lvl_mut().traps.retain(|t| t.pos != here);
+                    self.vault_teleport();
                 } else {
                     self.teleport_hero();
                 }

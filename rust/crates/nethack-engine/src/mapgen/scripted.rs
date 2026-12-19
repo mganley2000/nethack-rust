@@ -86,7 +86,14 @@ impl Game {
                     };
                     self.make_priest(r, align);
                 }
-                RoomKind::Zoo | RoomKind::Court | RoomKind::Morgue | RoomKind::Barracks | RoomKind::Beehive => self.fill_zoo(r, sr.kind),
+                RoomKind::Zoo
+                | RoomKind::Court
+                | RoomKind::Morgue
+                | RoomKind::Barracks
+                | RoomKind::Beehive
+                | RoomKind::LeprechaunHall
+                | RoomKind::AntHole
+                | RoomKind::CockatriceNest => self.fill_zoo(r, sr.kind),
                 _ => {}
             }
         }

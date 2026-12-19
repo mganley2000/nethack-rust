@@ -81,6 +81,15 @@ pub struct GameFlags {
     /// Level scripts that failed and fell back to ordinary generation.
     #[serde(default)]
     pub script_errors: Vec<String>,
+    /// Turns spent in a vault without a guard coming (`u.uinvault`).
+    #[serde(default)]
+    pub vault_turns: u32,
+    /// The Fort Ludios portal has been put in a vault.
+    #[serde(default)]
+    pub knox_placed: bool,
+    /// Which ant species fill ant holes, fixed per game (`ubirthday % 3`).
+    #[serde(default)]
+    pub ant_index: u8,
 }
 
 /// An action paused on a prompt.

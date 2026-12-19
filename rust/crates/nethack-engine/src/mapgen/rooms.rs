@@ -30,7 +30,7 @@ pub fn random_lit(rng: &mut Rng, depth: i32) -> bool {
     rng.rnd(1 + depth.abs()) < 11 && rng.rn2(77) != 0
 }
 
-fn area_is_stone(level: &Level, lx: i32, ly: i32, hx: i32, hy: i32) -> bool {
+pub fn area_is_stone(level: &Level, lx: i32, ly: i32, hx: i32, hy: i32) -> bool {
     for y in ly..=hy {
         for x in lx..=hx {
             let p = Pos::new(x, y);

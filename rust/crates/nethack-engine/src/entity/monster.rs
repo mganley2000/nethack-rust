@@ -18,6 +18,7 @@ pub enum MonsterRole {
     QuestGuardian,
     QuestNemesis,
     Watchman,
+    VaultGuard(crate::vault::GuardState),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

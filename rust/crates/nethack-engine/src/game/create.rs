@@ -305,6 +305,7 @@ impl Game {
             buzz_force_miss: false,
         };
 
+        g.w.flags.ant_index = g.rng().rn2(3) as u8;
         g.add_bones(cfg.bones.clone());
         g.ensure_level(start);
         let arrival = g.arrival_pos(start, true);

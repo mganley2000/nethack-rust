@@ -119,11 +119,14 @@ pub struct Trap {
     pub seen: bool,
     /// Arrow/dart traps run out eventually.
     pub ammo: i32,
+    /// Works one time (`once`); a niche's teleporter leads into the vault.
+    #[serde(default)]
+    pub once: bool,
 }
 
 impl Trap {
     pub fn new(kind: TrapKind, pos: Pos) -> Trap {
         let seen = matches!(kind, TrapKind::Hole | TrapKind::MagicPortal | TrapKind::VibratingSquare);
-        Trap { kind, pos, seen, ammo: 50 }
+        Trap { kind, pos, seen, ammo: 50, once: false }
     }
 }

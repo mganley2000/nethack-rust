@@ -350,6 +350,120 @@ fn zapping_an_unpaid_wand_costs_a_fee() {
     assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().debit > 0);
 }
 
+// ----- vaults -----
+
+const VAULT: &[&str] = &[
+    "--------",
+    "|......|",
+    "--------",
+    "----    ",
+    "|@.|    ",
+    "|..|    ",
+    "----  ##",
+];
+
+fn vault_game() -> Game {
+    let mut g = arena("Valkyrie", VAULT);
+    let room = add_room(&mut g, (1, 4), (2, 5), vec![]);
+    g.lvl_mut().rooms[room].kind = RoomKind::Vault;
+    g.w.flags.vault_turns = 29;
+    g
+}
+
+#[test]
+fn a_vault_guard_leads_the_hero_out_once_the_gold_is_dropped() {
+    let mut g = vault_game();
+    g.give_hero_gold(250);
+    let out = submit(&mut g, Command::Rest);
+    assert!(said(&out, "Suddenly one of the Vault's guards enters!"), "{:?}", messages(&out));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.kind == PromptKind::Text));
+    let out = choose(&mut g, Choice::Text("Agent".into())).unwrap();
+    assert!(said(&out, "\"I don't know you.\"") && said(&out, "\"Please drop that gold and follow me.\""), "{:?}", messages(&out));
+    let guard = g.monsters_here().into_iter().find(|m| g.cat.monster(g.mon(*m).unwrap().kind).id == "GUARD").unwrap();
+    let gold = *g.hero().inventory.iter().find(|o| g.is_kind(**o, "GOLD_PIECE")).unwrap();
+    submit(&mut g, Command::Drop(Some(gold)));
+    // Follow the guard out along the passage it digs.
+    let mut dug = false;
+    for _ in 0..40 {
+        let Some(gp) = g.mon(guard).map(|m| m.pos) else { break };
+        let hero = g.hero().pos;
+        let step = hero.dir_to(gp).filter(|_| hero.dist(gp) > 1);
+        match step {
+            Some(d) => {
+                submit(&mut g, Command::Move(d));
+            }
+            None => {
+                submit(&mut g, Command::Rest);
+            }
+        }
+        if let Some(crate::entity::MonsterRole::VaultGuard(s)) = g.mon(guard).map(|m| m.role.clone()) {
+            dug |= s.fake.len() > 1;
+            if g.mon(guard).unwrap().pos == s.goal {
+                let goal = s.goal;
+                g.w.hero.pos = goal.offset(1, 0);
+                submit(&mut g, Command::Rest);
+            }
+        }
+    }
+    assert!(dug, "the guard dug a way out");
+    assert!(g.mon(guard).is_none(), "and left once the hero was out");
+    assert!(g.message_log().iter().any(|m| m == "Suddenly, the guard disappears."));
+    assert!(g.mon(guard).is_none());
+    assert_eq!(g.lvl().terrain(at(3, 4)), Terrain::Wall(crate::world::WallKind::Vertical), "the wall closes again");
+}
+
+#[test]
+fn claiming_to_be_croesus_sends_the_guard_away() {
+    let mut g = vault_game();
+    submit(&mut g, Command::Rest);
+    let out = choose(&mut g, Choice::Text("Croesus".into())).unwrap();
+    assert!(said(&out, "Oh, yes, of course.  Sorry to have disturbed you."), "{:?}", messages(&out));
+    assert!(!g.monsters_here().into_iter().any(|m| g.cat.monster(g.mon(m).unwrap().kind).id == "GUARD"));
+}
+
+#[test]
+fn ordinary_levels_sometimes_have_sealed_vaults_of_gold() {
+    let mut found = false;
+    for seed in 0..12 {
+        let (mut g, _) = crate::tests::new_game(seed, "Valkyrie", false);
+        for level in 2..8 {
+            let key = crate::world::LevelKey::new(0, level);
+            g.ensure_level(key);
+            let lvl = g.level(key).unwrap().clone();
+            for r in lvl.rooms.iter().filter(|r| r.kind == RoomKind::Vault) {
+                found = true;
+                assert!(r.doors.is_empty(), "vaults are sealed");
+                assert!(r.cells().all(|p| lvl.objects_at(p).iter().any(|o| g.is_kind(*o, "GOLD_PIECE"))), "every square has gold");
+            }
+        }
+    }
+    assert!(found);
+}
+
+// ----- special rooms -----
+
+#[test]
+fn nests_holes_halls_and_swamps() {
+    let mut g = arena("Valkyrie", ROOM);
+    let room = add_room(&mut g, (1, 1), (7, 3), vec![]);
+    g.fill_zoo(room, RoomKind::CockatriceNest);
+    let species: Vec<String> = g.monsters_here().into_iter().map(|m| g.cat.monster(g.mon(m).unwrap().kind).id.clone()).collect();
+    assert!(!species.is_empty() && species.iter().all(|s| s == "COCKATRICE"), "{species:?}");
+    for m in g.monsters_here() {
+        g.delete_monster(m, false);
+    }
+    g.lvl_mut().rooms[room].kind = RoomKind::Ordinary;
+    g.lvl_mut().stairs.clear();
+    for _ in 0..20 {
+        g.make_swamp();
+        if g.lvl().rooms[room].kind == RoomKind::Swamp {
+            break;
+        }
+    }
+    assert_eq!(g.lvl().rooms[room].kind, RoomKind::Swamp);
+    assert!(g.lvl().rooms[room].cells().any(|p| g.lvl().terrain(p) == Terrain::Pool), "a checkerboard of pools");
+}
+
 #[test]
 fn using_up_unpaid_goods_runs_a_bill() {
     let (mut g, keeper) = shop_game();
@@ -551,14 +665,17 @@ fn chatting_with_animals() {
 #[test]
 fn ordinary_levels_get_shops() {
     let Some(dat) = crate::game::default_data_dir() else { return };
-    let cfg = NewGame { seed: 31, role: Some("Valkyrie".into()), data_dir: Some(dat), pet: false, ..Default::default() };
-    let (mut g, _) = Game::new(cfg, std::sync::Arc::new(nethack_content::Catalog::builtin())).unwrap();
     let mut shops = 0;
-    for level in 2..=12u8 {
-        let key = crate::world::LevelKey::new(0, level);
-        g.ensure_level(key);
-        let lvl = g.level(key).unwrap();
-        shops += lvl.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Shop(_)) && r.keeper.is_some()).count();
+    for seed in 30..33 {
+        let cfg = NewGame { seed, role: Some("Valkyrie".into()), data_dir: Some(dat.clone()), pet: false, ..Default::default() };
+        let (mut g, _) = Game::new(cfg, std::sync::Arc::new(nethack_content::Catalog::builtin())).unwrap();
+        for level in 2..=12u8 {
+            let key = crate::world::LevelKey::new(0, level);
+            g.ensure_level(key);
+            let lvl = g.level(key).unwrap();
+            shops += lvl.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Shop(_)) && r.keeper.is_some()).count();
+        }
     }
-    assert!(shops >= 1, "no shops in eleven levels");
+    assert!(shops >= 3, "{shops} shops in three games' first eleven levels");
 }
+

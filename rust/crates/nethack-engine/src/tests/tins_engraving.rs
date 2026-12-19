@@ -182,6 +182,7 @@ fn attacking_from_elbereth_is_hypocritical() {
     let k = g.cat.monster_id("JACKAL").unwrap();
     let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false };
     g.make_monster(k, east, opts).unwrap();
+    g.w.hero.alignment_record = 10;
     let record = g.w.hero.alignment_record;
     let out = submit(&mut g, Command::Fight(crate::geom::Dir::E));
     assert!(said(&out, "You feel like a hypocrite."), "{:?}", messages(&out));

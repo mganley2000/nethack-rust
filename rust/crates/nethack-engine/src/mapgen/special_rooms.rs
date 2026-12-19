@@ -65,18 +65,28 @@ impl Game {
             self.make_random_shop();
             return;
         }
+        let alive = |g: &Game, id: &str| g.cat.monster_id(id).is_some_and(|k| !g.w.genocided.contains(&k));
         let kind = if depth > 4 && self.rng().rn2(6) == 0 {
             RoomKind::Court
+        } else if depth > 5 && self.rng().rn2(8) == 0 && alive(self, "LEPRECHAUN") {
+            RoomKind::LeprechaunHall
         } else if depth > 6 && self.rng().rn2(7) == 0 {
             RoomKind::Zoo
         } else if depth > 8 && self.rng().rn2(5) == 0 {
             RoomKind::Temple
-        } else if depth > 9 && self.rng().rn2(5) == 0 {
+        } else if depth > 9 && self.rng().rn2(5) == 0 && alive(self, "KILLER_BEE") {
             RoomKind::Beehive
         } else if depth > 11 && self.rng().rn2(6) == 0 {
             RoomKind::Morgue
-        } else if depth > 14 && self.rng().rn2(4) == 0 {
+        } else if depth > 12 && self.rng().rn2(8) == 0 && self.anthole_monster().is_some() {
+            RoomKind::AntHole
+        } else if depth > 14 && self.rng().rn2(4) == 0 && alive(self, "SOLDIER") {
             RoomKind::Barracks
+        } else if depth > 15 && self.rng().rn2(6) == 0 {
+            self.make_swamp();
+            return;
+        } else if depth > 16 && self.rng().rn2(8) == 0 && alive(self, "COCKATRICE") {
+            RoomKind::CockatriceNest
         } else {
             return;
         };
@@ -129,6 +139,9 @@ impl Game {
             self.lvl_mut().rooms[room].lit = false;
         }
         let queen = cells.len() / 2;
+        let door = r.doors.first().copied();
+        let mut goldlim = 500 * self.difficulty();
+        let ant = if kind == RoomKind::AntHole { self.anthole_monster() } else { None };
         for (i, p) in cells.iter().enumerate() {
             if self.lvl().terrain(*p) == Terrain::Throne || self.monster_at(*p).is_some() {
                 continue;
@@ -138,6 +151,9 @@ impl Game {
                 RoomKind::Beehive => self.cat.monster_id(if i == queen { "QUEEN_BEE" } else { "KILLER_BEE" }),
                 RoomKind::Morgue => self.morgue_monster(),
                 RoomKind::Barracks => self.squad_monster(),
+                RoomKind::LeprechaunHall => self.cat.monster_id("LEPRECHAUN"),
+                RoomKind::CockatriceNest => self.cat.monster_id("COCKATRICE"),
+                RoomKind::AntHole => ant,
                 _ => self.random_monster_kind(false),
             };
             if let Some(k) = species {
@@ -159,7 +175,107 @@ impl Game {
                         self.make_corpse(m, *p);
                     }
                 }
+                RoomKind::LeprechaunHall => {
+                    let mut i = match door {
+                        Some(d) => {
+                            let d2 = p.dist2(d);
+                            d2 * d2
+                        }
+                        None => goldlim,
+                    };
+                    if i >= goldlim {
+                        i = 5 * self.difficulty();
+                    }
+                    goldlim -= i;
+                    let amount = self.rng().rn1(i.max(1), 10);
+                    self.make_gold_at(*p, amount);
+                }
+                RoomKind::CockatriceNest if self.rng().rn2(3) == 0 => self.nest_statue(*p),
+                RoomKind::AntHole if self.rng().rn2(3) == 0 => {
+                    if let Some(o) = self.make_random_object(Some(nethack_content::ObjectClass::Food)) {
+                        self.place_here(o, *p);
+                    }
+                }
                 _ => {}
+            }
+        }
+    }
+
+    /// A cockatrice's victim, with a few of its belongings inside.
+    fn nest_statue(&mut self, p: Pos) {
+        let k = self.kind_of("STATUE");
+        let statue = self.make_object(k, false);
+        let victim = self.random_kind_of_class(MonsterClass::Human).or_else(|| self.random_monster_kind(false));
+        if let Some(x) = self.obj_mut(statue) {
+            x.corpse_of = victim;
+        }
+        for _ in 0..self.rng().rn2(5) {
+            if let Some(o) = self.make_random_object(None) {
+                self.put_in_container(o, statue);
+            }
+        }
+        self.place_here(statue, p);
+    }
+
+    /// `antholemon()`: one ant species per level.
+    fn anthole_monster(&mut self) -> Option<MonsterKind> {
+        let start = self.depth() + self.w.flags.ant_index as i32;
+        for t in 0..3 {
+            let id = match (start + t) % 3 {
+                0 => "SOLDIER_ANT",
+                1 => "FIRE_ANT",
+                _ => "GIANT_ANT",
+            };
+            if let Some(k) = self.cat.monster_id(id).filter(|k| !self.w.genocided.contains(k)) {
+                return Some(k);
+            }
+        }
+        None
+    }
+
+    /// `mkswamp()`: up to five ordinary rooms become checkerboards of
+    /// pools with eels, and fungus between.
+    pub(crate) fn make_swamp(&mut self) {
+        for _ in 0..5 {
+            let n = self.lvl().rooms.len();
+            if n == 0 {
+                return;
+            }
+            let ri = self.rng().rn2(n as i32) as usize;
+            if self.lvl().rooms[ri].kind != RoomKind::Ordinary || self.room_has_stairs(ri) {
+                continue;
+            }
+            self.lvl_mut().rooms[ri].kind = RoomKind::Swamp;
+            let r = self.lvl().rooms[ri].clone();
+            let mut eels = 0;
+            for p in r.cells().collect::<Vec<_>>() {
+                if self.lvl().terrain(p) != Terrain::Room || !self.lvl().objects_at(p).is_empty() || self.monster_at(p).is_some() || self.lvl().trap_at(p).is_some() {
+                    continue;
+                }
+                if p.neighbors().any(|q| self.lvl().terrain(q).is_door()) {
+                    continue;
+                }
+                if (p.x + p.y) % 2 != 0 {
+                    self.lvl_mut().engravings.retain(|e| e.pos != p);
+                    self.lvl_mut().set_terrain(p, Terrain::Pool);
+                    if eels == 0 || self.rng().rn2(4) == 0 {
+                        let id = if self.rng().rn2(5) != 0 {
+                            "GIANT_EEL"
+                        } else if self.rng().rn2(2) != 0 {
+                            "PIRANHA"
+                        } else {
+                            "ELECTRIC_EEL"
+                        };
+                        if let Some(k) = self.cat.monster_id(id) {
+                            self.make_monster(k, p, MakeOpts::random());
+                        }
+                        eels += 1;
+                    }
+                } else if self.rng().rn2(4) == 0 {
+                    if let Some(k) = self.random_kind_of_class(MonsterClass::Fungus) {
+                        self.make_monster(k, p, MakeOpts::random());
+                    }
+                }
             }
         }
     }

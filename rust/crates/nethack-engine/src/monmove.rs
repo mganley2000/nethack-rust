@@ -83,6 +83,10 @@ impl Game {
             self.shopkeeper_turn(id);
             return;
         }
+        if m.peaceful && matches!(m.role, crate::entity::MonsterRole::VaultGuard(_)) {
+            self.vault_guard_turn(id);
+            return;
+        }
         if m.check_gear {
             if let Some(mm) = self.mon_mut(id) {
                 mm.check_gear = false;

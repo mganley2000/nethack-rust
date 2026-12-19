@@ -42,6 +42,7 @@ mod shop;
 pub mod skills;
 mod timeout;
 mod traps;
+pub mod vault;
 pub mod view;
 pub mod vision;
 pub mod world;

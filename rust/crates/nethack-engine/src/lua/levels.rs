@@ -326,6 +326,10 @@ pub(crate) fn room_kind(name: &str) -> RoomKind {
         "beehive" => RoomKind::Beehive,
         "delphi" => RoomKind::Delphi,
         "vault" => RoomKind::Vault,
+        "leprechaun hall" | "leprehall" => RoomKind::LeprechaunHall,
+        "anthole" => RoomKind::AntHole,
+        "cocknest" => RoomKind::CockatriceNest,
+        "swamp" => RoomKind::Swamp,
         _ => RoomKind::Ordinary,
     }
 }

@@ -101,6 +101,10 @@ pub enum RoomKind {
     Temple,
     Delphi,
     Vault,
+    LeprechaunHall,
+    AntHole,
+    CockatriceNest,
+    Swamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

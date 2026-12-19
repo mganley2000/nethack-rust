@@ -56,6 +56,8 @@ impl Game {
         self.w.hero.pos = Pos::new(0, 0);
         match layout {
             Layout::Rooms => {
+                self.make_niches();
+                self.make_vault();
                 self.make_special_room();
                 self.stock_rooms();
             }
@@ -79,13 +81,14 @@ impl Game {
     /// level has one.
     fn place_stairs(&mut self, level: &mut Level) {
         let key = level.key;
+        let knox_waits = self.knox_unplaced(key);
         let mut rng = self.w.rng.clone();
         let d = &self.w.dungeon;
         let up_dest = d.stairs_dest(key, true);
         // Level 1 of the main dungeon has stairs up out of the dungeon.
         let has_up = up_dest.is_some() || key == LevelKey::new(0, 1);
         let down_dest = d.stairs_dest(key, false);
-        let branch = d.branch_from(key).cloned();
+        let branch = d.branch_from(key).cloned().filter(|_| !knox_waits);
         let arriving_portal = d.branches.iter().find(|b| b.to == key && b.kind == LinkKind::Portal).cloned();
 
         let mut wanted: Vec<(bool, Option<LevelKey>, bool)> = Vec::new();
