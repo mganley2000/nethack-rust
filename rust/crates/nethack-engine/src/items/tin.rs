@@ -424,6 +424,7 @@ impl Game {
             self.msg("That's too insubstantial to tin.");
             return Act::Took;
         }
+        self.usage_fee(kit, false);
         if let Some(o) = self.obj_mut(kit) {
             o.spe -= 1;
         }

@@ -115,7 +115,132 @@ impl Game {
             8..=10 => price * 4 / 3,
             _ => price,
         };
+        let surcharge = self.shop_at(self.w.hero.pos).and_then(|(_, k)| k).and_then(|k| self.keeper_state(k)).is_some_and(|s| s.angry);
+        if surcharge {
+            price += (price + 2) / 3;
+        }
         price.max(1)
+    }
+
+    /// `cost_per_charge()`: what one use of an unpaid item costs.
+    fn cost_per_charge(&self, id: ObjectId, alt: bool) -> i64 {
+        let Some(o) = self.obj(id) else { return 0 };
+        let def = self.cat.object(o.kind);
+        let mut tmp = self.unit_price(id);
+        match def.id.as_str() {
+            "MAGIC_LAMP" => {
+                if alt {
+                    tmp += tmp / 3;
+                } else {
+                    tmp = self.cat.object_id("OIL_LAMP").map_or(10, |k| self.cat.object(k).cost as i64);
+                }
+            }
+            "MAGIC_MARKER" => tmp /= 2,
+            "BAG_OF_TRICKS" | "HORN_OF_PLENTY" => {
+                if !alt {
+                    tmp /= 5;
+                }
+            }
+            "CRYSTAL_BALL" | "OIL_LAMP" | "BRASS_LANTERN" | "MAGIC_FLUTE" | "MAGIC_HARP" | "FROST_HORN" | "FIRE_HORN" | "DRUM_OF_EARTHQUAKE" => {
+                if o.spe > 1 {
+                    tmp /= 4;
+                }
+            }
+            "CAN_OF_GREASE" | "TINNING_KIT" | "EXPENSIVE_CAMERA" => tmp /= 10,
+            "POT_OIL" => tmp /= 5,
+            _ if def.class == ObjectClass::Wand => {
+                if o.spe > 1 {
+                    tmp /= 4;
+                }
+            }
+            _ if def.class == ObjectClass::Spbook => tmp -= tmp / 5,
+            _ => {}
+        }
+        tmp
+    }
+
+    /// `check_unpaid_usage()`: using up part of an unpaid item costs a fee.
+    pub(crate) fn usage_fee(&mut self, id: ObjectId, alt: bool) {
+        let Some(o) = self.obj(id).cloned() else { return };
+        let def = self.cat.object(o.kind).clone();
+        if !o.unpaid || (o.spe <= 0 && def.charged) {
+            return;
+        }
+        let Some(k) = self.shop_at(self.w.hero.pos).and_then(|(_, k)| k) else { return };
+        if self.keeper_state(k).is_none() {
+            return;
+        }
+        let tmp = self.cost_per_charge(id, alt);
+        if tmp == 0 {
+            return;
+        }
+        let debit = self.keeper_state(k).map_or(0, |s| s.debit);
+        let line = if def.class == ObjectClass::Spbook {
+            let lead = if self.rng().rn2(2) != 0 {
+                format!("This is no free library, {}!  ", if self.w.hero.gender == Gender::Female { "minx" } else { "cad" })
+            } else {
+                String::new()
+            };
+            format!("\"{lead}You owe{} {tmp} zorkmids.\"", if debit > 0 { " an additional" } else { "" })
+        } else if def.id == "POT_OIL" {
+            format!("\"That will cost you {tmp} zorkmids (Yendorian Fuel Tax).\"")
+        } else {
+            let hey = if self.rng().rn2(3) == 0 { "Hey!  " } else { "" };
+            let ahem = if self.rng().rn2(3) == 0 { "Ahem.  " } else { "" };
+            format!("\"{hey}{ahem}Usage fee, {tmp} zorkmids.\"")
+        };
+        self.msg(line);
+        if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+            s.debit += tmp;
+        }
+    }
+
+    /// `donate_gold()`: gold dropped in a shop pays debts, then becomes
+    /// credit.
+    fn donate_gold(&mut self, k: MonsterId, amount: i64) {
+        let Some(s) = self.keeper_state(k) else { return };
+        if s.debit >= amount {
+            let left = s.debit - amount;
+            if let Some(st) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+                st.debit = left;
+            }
+            self.msg(format!("Your debt is {}paid off.", if left > 0 { "partially " } else { "" }));
+            return;
+        }
+        let delta = amount - s.debit;
+        let total = s.credit + delta;
+        if let Some(st) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+            st.debit = 0;
+            st.credit = total;
+        }
+        if s.debit > 0 {
+            self.msg("Your debt is paid off.");
+        }
+        if total == delta {
+            self.msg(format!("You have established {delta} zorkmids credit."));
+        } else {
+            self.msg(format!("{delta} zorkmids added to your credit; total is now {total} zorkmids."));
+        }
+    }
+
+    /// `check_credit()`: spend store credit on `tmp`; returns what is left
+    /// to pay.
+    fn use_credit(&mut self, k: MonsterId, tmp: i64) -> i64 {
+        let credit = self.keeper_state(k).map_or(0, |s| s.credit);
+        if credit == 0 {
+            return tmp;
+        }
+        let (left, remaining_credit) = if credit >= tmp {
+            self.msg("The price is deducted from your credit.");
+            (0, credit - tmp)
+        } else {
+            self.msg("The price is partially covered by your credit.");
+            (tmp - credit, 0)
+        };
+        if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+            s.credit = remaining_credit;
+        }
+        left
     }
 
     /// What the shopkeeper pays for one unit (`set_cost()`).
@@ -191,7 +316,16 @@ impl Game {
         let gold = 1000 + 30 * self.rng().rnd(100);
         if let Some(m) = self.mon_mut(k) {
             m.name = Some(name);
-            m.role = MonsterRole::Shopkeeper(ShopkeeperState { room, door, post, angry: false, debit: 0, credit: 0 });
+            m.role = MonsterRole::Shopkeeper(ShopkeeperState {
+                room,
+                door,
+                post,
+                angry: false,
+                debit: 0,
+                credit: 0,
+                following: false,
+                follow_msg_turn: 0,
+            });
         }
         let g = self.kind_of("GOLD_PIECE");
         let coins = self.make_object(g, false);
@@ -282,12 +416,29 @@ impl Game {
     /// temple, and catch thieves leaving one.
     pub(crate) fn hero_crossed(&mut self, from: Pos, to: Pos) {
         let (was, now) = (self.lvl().room_at(from), self.lvl().room_at(to));
+        let shop_door = |g: &Game, p: Pos| {
+            g.lvl().rooms.iter().position(|r| matches!(r.kind, RoomKind::Shop(_)) && r.doors.contains(&p))
+        };
+        if let Some(r) = shop_door(self, from) {
+            if now != Some(r) {
+                self.leave_shop(r, true);
+            }
+        }
+        if let Some(r) = shop_door(self, to) {
+            let keeper = self.lvl().rooms[r].keeper.filter(|k| self.mon(*k).is_some());
+            if let Some(k) = keeper.filter(|_| was == Some(r)) {
+                if self.bill(k) > 0 && !self.keeper_state(k).is_some_and(|s| s.angry) {
+                    let name = self.w.hero.name.clone();
+                    self.msg(format!("\"{name}!  Please pay before leaving.\""));
+                }
+            }
+        }
         if was == now {
             return;
         }
         if let Some(r) = was {
             if matches!(self.lvl().rooms.get(r).map(|x| x.kind), Some(RoomKind::Shop(_))) && !self.lvl().terrain(to).is_door() {
-                self.leave_shop(r);
+                self.leave_shop(r, false);
             }
         }
         let Some(r) = now else { return };
@@ -320,14 +471,30 @@ impl Game {
         }
     }
 
-    /// `u_left_shop()` with unpaid goods: the hero has robbed the shop.
-    fn leave_shop(&mut self, room: usize) {
+    /// `u_left_shop()` with unpaid goods: the hero has robbed the shop
+    /// (`rob_shop()`), and the Kops are called. `near_shop`: the hero only
+    /// stepped out, so the Kops swarm right there.
+    fn leave_shop(&mut self, room: usize, near_shop: bool) {
         let Some(k) = self.lvl().rooms[room].keeper.filter(|k| self.mon(*k).is_some()) else { return };
         let owed = self.bill(k);
         if owed <= 0 || self.keeper_state(k).is_some_and(|s| s.angry) {
             return;
         }
-        self.msg(format!("You stole {owed} zorkmids worth of merchandise."));
+        let credit = self.keeper_state(k).map_or(0, |s| s.credit);
+        if credit >= owed {
+            self.msg("Your credit is used to cover your shopping bill.");
+            for o in self.w.hero.inventory.clone() {
+                if let Some(x) = self.obj_mut(o) {
+                    x.unpaid = false;
+                }
+            }
+            if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+                s.credit -= owed;
+                s.debit = 0;
+            }
+            return;
+        }
+        self.msg(format!("You stole {} zorkmids worth of merchandise.", owed - credit));
         for o in self.w.hero.inventory.clone() {
             if let Some(x) = self.obj_mut(o) {
                 x.unpaid = false;
@@ -335,9 +502,125 @@ impl Game {
         }
         if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
             s.debit = 0;
+            s.credit = 0;
         }
-        self.w.hero.alignment_record -= 1;
+        if self.cat.roles[self.w.hero.role].name != "Rogue" {
+            self.w.hero.alignment_record -= 1;
+        }
+        self.hot_pursuit(k);
+        self.call_kops(k, near_shop);
+    }
+
+    /// `hot_pursuit()`: angry, and after the hero.
+    fn hot_pursuit(&mut self, k: MonsterId) {
         self.anger(k);
+        if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+            s.following = true;
+        }
+    }
+
+    /// `call_kops()`.
+    fn call_kops(&mut self, k: MonsterId, near_shop: bool) {
+        self.msg("An alarm sounds!");
+        let kops = ["KEYSTONE_KOP", "KOP_SERGEANT", "KOP_LIEUTENANT", "KOP_KAPTAIN"];
+        if kops.iter().all(|id| self.cat.monster_id(id).is_none_or(|m| self.w.genocided.contains(&m))) {
+            self.msg("But no one seems to respond to it.");
+            return;
+        }
+        if near_shop {
+            self.msg("The Keystone Kops appear!");
+            let here = self.w.hero.pos;
+            self.make_kops(here);
+            return;
+        }
+        self.msg("The Keystone Kops are after you!");
+        if let Some(down) = self.lvl().stairs.iter().find(|s| !s.up).map(|s| s.pos) {
+            self.make_kops(down);
+        }
+        if let Some(p) = self.mon(k).map(|m| m.pos) {
+            self.make_kops(p);
+        }
+    }
+
+    /// `makekops()`: Kops, a sergeant or more, and maybe officers.
+    fn make_kops(&mut self, near: Pos) {
+        let cnt = self.depth().abs() + self.rng().rnd(5);
+        let counts = [cnt, cnt / 3 + 1, cnt / 6, cnt / 9];
+        let kinds = ["KEYSTONE_KOP", "KOP_SERGEANT", "KOP_LIEUTENANT", "KOP_KAPTAIN"];
+        for (kind, n) in kinds.iter().zip(counts) {
+            if n == 0 {
+                break;
+            }
+            let Some(k) = self.cat.monster_id(kind) else { continue };
+            if self.w.genocided.contains(&k) {
+                continue;
+            }
+            for _ in 0..n {
+                let Some(p) = self.free_spot_near(near) else { break };
+                self.make_monster(k, p, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: false, group: false });
+            }
+        }
+        self.update_vision();
+    }
+
+    /// `make_happy_shk()`: pacified; the Kops go home.
+    fn make_happy_shk(&mut self, k: MonsterId) {
+        let was_mad = self.keeper_state(k).is_some_and(|s| s.angry);
+        if let Some(m) = self.mon_mut(k) {
+            m.peaceful = true;
+            m.angered = false;
+            if let Some(s) = m.shopkeeper_mut() {
+                s.angry = false;
+                s.following = false;
+            }
+        }
+        if self.cat.roles[self.w.hero.role].name != "Rogue" {
+            self.w.hero.alignment_record += self.w.hero.alignment.value().signum();
+        }
+        let name = self.keeper_name(k);
+        let home = self.keeper_state(k).map(|s| (s.room, s.post));
+        let inside = home.is_some_and(|(room, _)| self.mon(k).is_some_and(|m| self.lvl().room_at(m.pos) == Some(room)));
+        if !inside {
+            if let Some((_, post)) = home {
+                let spot = if self.monster_at(post).is_none() && post != self.w.hero.pos { Some(post) } else { self.free_spot_near(post) };
+                if let Some(p) = spot {
+                    self.move_monster(k, p);
+                    if self.can_see_monster(k) {
+                        self.msg(format!("{name} returns to {} shop.", self.his_her(k)));
+                    }
+                }
+            }
+        } else if was_mad {
+            self.msg(format!("{name} calms down."));
+        }
+        let any_angry = self.monsters_here().into_iter().any(|o| self.mon(o).and_then(|m| m.shopkeeper()).is_some_and(|s| s.angry));
+        if !any_angry {
+            self.kops_gone();
+        }
+    }
+
+    fn his_her(&self, k: MonsterId) -> &'static str {
+        match self.pronoun(k) {
+            "she" => "her",
+            "he" => "his",
+            _ => "its",
+        }
+    }
+
+    /// `kops_gone()`.
+    fn kops_gone(&mut self) {
+        let kops: Vec<MonsterId> = self
+            .monsters_here()
+            .into_iter()
+            .filter(|m| self.mon(*m).is_some_and(|x| self.cat.monster(x.kind).class == nethack_content::MonsterClass::Kop))
+            .collect();
+        let seen = kops.iter().filter(|m| self.can_see_monster(**m)).count();
+        for m in kops {
+            self.delete_monster(m, false);
+        }
+        if seen > 0 {
+            self.msg(format!("The Kop{} (disappointed) vanish{} into thin air.", if seen == 1 { "" } else { "s" }, if seen == 1 { "es" } else { "" }));
+        }
     }
 
     /// Leaving the level with unpaid goods counts as robbery too.
@@ -346,7 +629,7 @@ impl Game {
             return;
         }
         if let Some((r, _)) = self.shop_at(self.w.hero.pos) {
-            self.leave_shop(r);
+            self.leave_shop(r, false);
         }
     }
 
@@ -360,6 +643,40 @@ impl Game {
             s.debit += 400;
         }
         self.msg("\"Cad!  You did 400 zorkmids worth of damage!\"");
+    }
+
+    /// `costly_gold()`: picking up the shop's gold spends credit or runs up
+    /// a debt.
+    pub(crate) fn picked_up_shop_gold(&mut self, amount: i64) {
+        let Some(k) = self.shop_at(self.w.hero.pos).and_then(|(_, k)| k) else { return };
+        let Some(s) = self.keeper_state(k) else { return };
+        if s.angry || self.w.hero.pos == s.door {
+            return;
+        }
+        let name = self.keeper_name(k);
+        let (credit, debit) = if s.credit >= amount {
+            if s.credit > amount {
+                self.msg(format!("Your credit is reduced by {amount} zorkmids."));
+            } else {
+                self.msg("Your credit is erased.");
+            }
+            (s.credit - amount, s.debit)
+        } else {
+            let delta = amount - s.credit;
+            if s.credit > 0 {
+                self.msg("Your credit is erased.");
+            }
+            if s.debit > 0 {
+                self.msg(format!("Your debt increases by {delta} zorkmids."));
+            } else {
+                self.msg(format!("You owe {name} {delta} zorkmids."));
+            }
+            (0, s.debit + delta)
+        };
+        if let Some(st) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+            st.credit = credit;
+            st.debit = debit;
+        }
     }
 
     /// Picking up goods puts them on the bill.
@@ -395,16 +712,18 @@ impl Game {
             }
             return None;
         }
-        if self.cat.object(o.kind).class == ObjectClass::Coin {
-            return None;
-        }
-        let offer = self.offer_price(id);
-        let shk_gold = self.monster_gold(k);
         let name = self.keeper_name(k);
-        if offer <= 0 || shk_gold < offer {
-            if shk_gold < offer {
-                self.msg(format!("{name} cannot pay you at present."));
-            } else {
+        if self.cat.object(o.kind).class == ObjectClass::Coin {
+            let amount = o.quantity as i64;
+            self.place_here(id, pos);
+            self.donate_gold(k, amount);
+            return Some(Act::Took);
+        }
+        let mut offer = self.offer_price(id);
+        let shk_gold = self.monster_gold(k);
+        let unsellable = offer <= 0 || o.eaten > 0 || matches!(self.cat.object(o.kind).class, ObjectClass::Ball | ObjectClass::Chain);
+        if unsellable || self.confirmed(Confirm::KeepUnsold) {
+            if unsellable {
                 self.msg(format!("{name} seems uninterested."));
             }
             if let Some(x) = self.obj_mut(id) {
@@ -412,14 +731,29 @@ impl Game {
             }
             return None;
         }
-        if self.confirmed(Confirm::KeepUnsold) {
-            if let Some(x) = self.obj_mut(id) {
-                x.no_charge = true;
+        if shk_gold == 0 {
+            let credit = offer * 9 / 10 + (offer <= 1) as i64;
+            if !self.confirmed(Confirm::SellForCredit) {
+                self.msg(format!("{name} cannot pay you at present."));
+                let that = if o.quantity == 1 { "that" } else { "those" };
+                return Some(Act::Confirm(Confirm::SellForCredit, format!("Will you accept {credit} zorkmids in credit for {that}?")));
             }
-            return None;
+            let more = if self.keeper_state(k).is_some_and(|s| s.credit > 0) { "additional " } else { "" };
+            let doname = self.doname(id);
+            self.place_here(id, pos);
+            if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+                s.credit += credit;
+            }
+            self.msg(format!("You relinquish {doname} and acquire {credit} zorkmids in {more}credit."));
+            return Some(Act::Took);
+        }
+        let short = offer > shk_gold;
+        if short {
+            offer = shk_gold;
         }
         if !self.confirmed(Confirm::SellItem) {
-            return Some(Act::Confirm(Confirm::SellItem, format!("{name} offers {offer} gold pieces for your {}.  Sell it?", self.xname(id))));
+            let only = if short { " only" } else { "" };
+            return Some(Act::Confirm(Confirm::SellItem, format!("{name} offers{only} {offer} gold pieces for your {}.  Sell it?", self.xname(id))));
         }
         let doname = self.doname(id);
         self.place_here(id, pos);
@@ -467,14 +801,8 @@ impl Game {
             if self.hero_gold() >= 1000 {
                 self.take_hero_gold(1000);
                 self.give_monster_gold(k, 1000);
-                if let Some(m) = self.mon_mut(k) {
-                    m.peaceful = true;
-                    if let Some(s) = m.shopkeeper_mut() {
-                        s.angry = false;
-                    }
-                }
                 self.msg(format!("You try to appease {name} by giving 1000 gold pieces."));
-                self.msg(format!("{name} calms down."));
+                self.make_happy_shk(k);
                 return Act::Took;
             }
             self.msg(format!("{name} is after blood, not money!"));
@@ -486,12 +814,16 @@ impl Game {
         }
         let debit = self.keeper_state(k).map_or(0, |s| s.debit);
         if debit > 0 {
-            if self.hero_gold() < debit {
+            let credit = self.keeper_state(k).map_or(0, |s| s.credit);
+            if self.hero_gold() + credit < debit {
                 self.msg(format!("You don't have enough money to pay {name} the {debit} zorkmids you owe."));
                 return Act::Free;
             }
-            self.take_hero_gold(debit);
-            self.give_monster_gold(k, debit);
+            let cash = self.use_credit(k, debit);
+            self.take_hero_gold(cash);
+            if cash > 0 {
+                self.give_monster_gold(k, cash);
+            }
             if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
                 s.debit = 0;
             }
@@ -503,12 +835,16 @@ impl Game {
                 continue;
             }
             let price = self.unit_price(o) * x.quantity as i64;
-            if self.hero_gold() < price {
+            let credit = self.keeper_state(k).map_or(0, |s| s.credit);
+            if self.hero_gold() + credit < price {
                 self.msg(format!("You don't have enough money to buy {}.", self.the_obj(o)));
                 continue;
             }
-            self.take_hero_gold(price);
-            self.give_monster_gold(k, price);
+            let cash = self.use_credit(k, price);
+            self.take_hero_gold(cash);
+            if cash > 0 {
+                self.give_monster_gold(k, cash);
+            }
             if let Some(x) = self.obj_mut(o) {
                 x.unpaid = false;
             }
@@ -537,6 +873,8 @@ impl Game {
             self.msg(format!("{name} mentions how much {} dislikes non-paying customers.", self.pronoun(k)));
         } else if owed > 0 {
             self.msg(format!("{name} says that your bill comes to {owed} zorkmids."));
+        } else if let Some(credit) = self.keeper_state(k).map(|s| s.credit).filter(|c| *c > 0) {
+            self.msg(format!("{name} reminds you that you have {credit} zorkmids of credit available."));
         } else {
             self.msg(format!("{name} talks about the problem of shoplifters."));
         }

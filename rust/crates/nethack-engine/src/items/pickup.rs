@@ -47,6 +47,10 @@ impl Game {
             let before = self.encumbrance();
             let price = self.sale_price(id);
             self.picked_up_in_shop(id, price);
+            if is_gold {
+                let amount = self.obj(id).map_or(0, |o| o.quantity as i64);
+                self.picked_up_shop_gold(amount);
+            }
             let held = self.give_hero(id);
             self.print_inventory_line(held);
             self.encumbrance_message(before);

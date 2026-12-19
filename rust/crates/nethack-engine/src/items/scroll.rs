@@ -514,6 +514,7 @@ impl Game {
             }
         }
         let delay = level * def.delay.max(1);
+        self.usage_fee(book, false);
         self.msg("You begin to memorize the runes.");
         self.w.occupation = Some(Occupation { kind: OccupationKind::Studying { book }, turns_left: delay.max(1) });
         Act::Took

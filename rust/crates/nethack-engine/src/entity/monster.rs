@@ -31,6 +31,12 @@ pub struct ShopkeeperState {
     pub debit: i64,
     /// Gold the hero has as store credit.
     pub credit: i64,
+    /// Chasing a customer who left without paying (`following`).
+    #[serde(default)]
+    pub following: bool,
+    /// Turn of the last "Didn't you forget to pay?" (`followmsg`).
+    #[serde(default)]
+    pub follow_msg_turn: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

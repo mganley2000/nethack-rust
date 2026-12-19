@@ -72,6 +72,9 @@ impl Game {
 
     fn toggle_light(&mut self, id: ObjectId) -> Act {
         let lit = self.obj(id).is_some_and(|o| o.lit);
+        if !lit {
+            self.usage_fee(id, false);
+        }
         if let Some(o) = self.obj_mut(id) {
             o.lit = !lit;
         }

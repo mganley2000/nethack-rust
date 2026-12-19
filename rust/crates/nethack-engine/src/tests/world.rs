@@ -275,6 +275,82 @@ fn leaving_without_paying_angers_the_shopkeeper() {
 }
 
 #[test]
+fn walking_out_the_door_calls_the_kops_and_appeasing_sends_them_home() {
+    let (mut g, keeper) = shop_game();
+    let inside = at(3, 3);
+    let k = g.kind_of("DAGGER");
+    let d = g.make_object(k, false);
+    g.place_here(d, inside);
+    g.w.hero.pos = inside;
+    submit(&mut g, Command::PickUp(Some(vec![d])));
+    g.mon_mut(keeper).unwrap().frozen = 50;
+    let away = at(5, 1);
+    g.move_monster(keeper, away);
+    let out = submit(&mut g, Command::Move(Dir::S));
+    assert!(said(&out, "Please pay before leaving."), "{:?}", messages(&out));
+    let out = submit(&mut g, Command::Move(Dir::S));
+    assert!(said(&out, "An alarm sounds!") && said(&out, "The Keystone Kops appear!"), "{:?}", messages(&out));
+    let kop = |g: &Game| g.monsters_here().into_iter().any(|m| g.cat.monster(g.mon(m).unwrap().kind).class == nethack_content::MonsterClass::Kop);
+    assert!(kop(&g));
+    assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().following);
+    g.give_hero_gold(1000);
+    let next = g.mon(keeper).unwrap().pos;
+    g.w.hero.pos = next.step(Dir::S);
+    let out = submit(&mut g, Command::Pay);
+    assert!(said(&out, "You try to appease"), "{:?}", messages(&out));
+    assert!(!kop(&g), "the Kops go home");
+    assert!(g.mon(keeper).unwrap().peaceful);
+}
+
+#[test]
+fn credit_from_gold_and_sales() {
+    let (mut g, keeper) = shop_game();
+    let name = g.mon(keeper).unwrap().name.clone().unwrap();
+    let spot = at(1, 1);
+    g.w.hero.pos = spot;
+    g.give_hero_gold(100);
+    let gold = *g.hero().inventory.iter().find(|o| g.is_kind(**o, "GOLD_PIECE")).unwrap();
+    let out = submit(&mut g, Command::Drop(Some(gold)));
+    assert!(said(&out, "You have established 100 zorkmids credit."), "{:?}", messages(&out));
+    // A shopkeeper without gold offers credit instead.
+    let coins: Vec<_> = g.mon(keeper).unwrap().inventory.clone();
+    for c in coins {
+        g.destroy_object(c);
+    }
+    let sack = give(&mut g, "SACK");
+    let out = submit(&mut g, Command::Drop(Some(sack)));
+    assert!(said(&out, &format!("{name} cannot pay you at present.")), "{:?}", messages(&out));
+    let out = choose(&mut g, Choice::Yes).unwrap();
+    assert!(said(&out, "zorkmids in additional credit."), "{:?}", messages(&out));
+    let credit = g.mon(keeper).unwrap().shopkeeper().unwrap().credit;
+    assert!(credit > 100);
+    // Credit pays for goods.
+    let k = g.kind_of("DAGGER");
+    let d = g.make_object(k, false);
+    g.place_here(d, spot);
+    submit(&mut g, Command::PickUp(Some(vec![d])));
+    let out = submit(&mut g, Command::Pay);
+    assert!(said(&out, "The price is deducted from your credit."), "{:?}", messages(&out));
+    assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().credit < credit);
+}
+
+#[test]
+fn zapping_an_unpaid_wand_costs_a_fee() {
+    let (mut g, keeper) = shop_game();
+    let spot = at(1, 1);
+    g.w.hero.pos = spot;
+    let k = g.kind_of("WAN_LIGHT");
+    let w = g.make_object(k, false);
+    g.obj_mut(w).unwrap().spe = 10;
+    g.place_here(w, spot);
+    submit(&mut g, Command::PickUp(Some(vec![w])));
+    let held = *g.hero().inventory.iter().find(|o| g.is_kind(**o, "WAN_LIGHT")).unwrap();
+    let out = submit(&mut g, Command::Zap { item: Some(held), aim: None, text: None });
+    assert!(said(&out, "Usage fee"), "{:?}", messages(&out));
+    assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().debit > 0);
+}
+
+#[test]
 fn using_up_unpaid_goods_runs_a_bill() {
     let (mut g, keeper) = shop_game();
     let inside = at(1, 1);

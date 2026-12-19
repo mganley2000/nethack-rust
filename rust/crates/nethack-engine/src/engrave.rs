@@ -403,6 +403,7 @@ impl Game {
                 }
                 ObjectClass::Wand => {
                     let spe = self.obj(s).map_or(0, |o| o.spe);
+                    self.usage_fee(s, false);
                     if self.use_charge(s) {
                         if self.obj(s).is_some_and(|o| o.buc == Buc::Cursed) && self.rng().rn2(100) == 0 {
                             self.wand_explodes(s, spe);

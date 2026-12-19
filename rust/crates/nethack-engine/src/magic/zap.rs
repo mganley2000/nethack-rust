@@ -99,6 +99,7 @@ impl Game {
         }
         let spe = self.obj(id).map_or(0, |o| o.spe);
         let _ = text;
+        self.usage_fee(id, false);
         if !self.use_charge(id) {
             self.msg("Nothing happens.");
             return Act::Took;

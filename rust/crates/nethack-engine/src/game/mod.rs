@@ -111,6 +111,8 @@ pub enum Confirm {
     Consult,
     /// Answered no to a shopkeeper's offer: drop the item without selling.
     KeepUnsold,
+    /// Take store credit for an item when the shopkeeper has no gold.
+    SellForCredit,
 }
 
 /// A multi-turn action in progress (`occupation`).
@@ -242,7 +244,7 @@ impl Game {
                     if choice == Choice::Yes {
                         confirmed.push(key);
                         self.run(pending.command, confirmed);
-                    } else if key == Confirm::SellItem {
+                    } else if matches!(key, Confirm::SellItem | Confirm::SellForCredit) {
                         confirmed.push(Confirm::KeepUnsold);
                         self.run(pending.command, confirmed);
                     } else {
