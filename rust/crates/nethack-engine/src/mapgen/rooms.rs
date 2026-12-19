@@ -310,8 +310,10 @@ pub fn dig_corridor(level: &mut Level, rng: &mut Rng, org: Pos, dest: Pos, nxcor
     true
 }
 
-/// `join()`: connect two rooms with doors and a corridor.
-fn join(level: &mut Level, rng: &mut Rng, a: usize, b: usize, nxcor: bool, depth: i32, smeq: &mut [usize]) {
+/// `join()`: connect rooms `a` and `b` with doors and a corridor. `ia` and
+/// `ib` are their positions in `smeq`, which tracks connected groups.
+#[allow(clippy::too_many_arguments)]
+fn join(level: &mut Level, rng: &mut Rng, a: usize, b: usize, ia: usize, ib: usize, nxcor: bool, depth: i32, smeq: &mut [usize]) {
     let (c, t) = (level.rooms[a].clone(), level.rooms[b].clone());
     let (dd, tt, dx, dy);
     if t.lx > c.hx {
@@ -349,7 +351,7 @@ fn join(level: &mut Level, rng: &mut Rng, a: usize, b: usize, nxcor: bool, depth
     if ok_door(level, tt) || !nxcor {
         add_door(level, rng, tt, Some(b), depth);
     }
-    let (ma, mb) = (smeq[a], smeq[b]);
+    let (ma, mb) = (smeq[ia], smeq[ib]);
     let keep = ma.min(mb);
     for s in smeq.iter_mut() {
         if *s == ma || *s == mb {
@@ -360,20 +362,31 @@ fn join(level: &mut Level, rng: &mut Rng, a: usize, b: usize, nxcor: bool, depth
 
 /// `makecorridors()`.
 pub fn join_rooms(level: &mut Level, rng: &mut Rng, depth: i32) {
-    let n = level.rooms.len();
+    let all: Vec<usize> = (0..level.rooms.len()).collect();
+    join_room_list(level, rng, depth, &all);
+}
+
+/// `makecorridors()` over some of the rooms, in left-to-right order.
+pub fn join_room_list(level: &mut Level, rng: &mut Rng, depth: i32, list: &[usize]) {
+    let mut order = list.to_vec();
+    order.sort_by_key(|i| level.rooms[*i].lx);
+    let n = order.len();
     if n < 2 {
         return;
     }
     let mut smeq: Vec<usize> = (0..n).collect();
+    let link = |level: &mut Level, rng: &mut Rng, a: usize, b: usize, nxcor: bool, smeq: &mut Vec<usize>| {
+        join(level, rng, order[a], order[b], a, b, nxcor, depth, smeq);
+    };
     for a in 0..n - 1 {
-        join(level, rng, a, a + 1, false, depth, &mut smeq);
+        link(level, rng, a, a + 1, false, &mut smeq);
         if rng.rn2(50) == 0 {
             break;
         }
     }
     for a in 0..n.saturating_sub(2) {
         if smeq[a] != smeq[a + 2] {
-            join(level, rng, a, a + 2, false, depth, &mut smeq);
+            link(level, rng, a, a + 2, false, &mut smeq);
         }
     }
     let mut any = true;
@@ -382,7 +395,7 @@ pub fn join_rooms(level: &mut Level, rng: &mut Rng, depth: i32) {
         any = false;
         for b in 0..n {
             if smeq[a] != smeq[b] {
-                join(level, rng, a, b, false, depth, &mut smeq);
+                link(level, rng, a, b, false, &mut smeq);
                 any = true;
             }
         }
@@ -396,7 +409,7 @@ pub fn join_rooms(level: &mut Level, rng: &mut Rng, depth: i32) {
                 b += 2;
             }
             if b < n {
-                join(level, rng, a, b, true, depth, &mut smeq);
+                link(level, rng, a, b, true, &mut smeq);
             }
         }
     }

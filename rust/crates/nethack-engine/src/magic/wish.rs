@@ -57,7 +57,7 @@ impl Game {
     }
 
     /// The object type a name refers to, by real name or by appearance.
-    fn object_for_name(&self, name: &str) -> Option<ObjectKind> {
+    pub(crate) fn object_for_name(&self, name: &str) -> Option<ObjectKind> {
         for (prefix, class) in CLASS_PREFIXES {
             if let Some(rest) = name.strip_prefix(prefix) {
                 return self.class_object_named(*class, rest);

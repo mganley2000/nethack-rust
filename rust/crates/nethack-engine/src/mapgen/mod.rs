@@ -7,6 +7,7 @@
 pub mod cave;
 pub mod maze;
 pub mod rooms;
+mod scripted;
 mod special_rooms;
 
 use crate::game::Game;
@@ -26,7 +27,7 @@ pub enum Layout {
 impl Game {
     /// Generate `key` if it does not exist yet.
     pub(crate) fn ensure_level(&mut self, key: LevelKey) {
-        if self.level_index(key).is_some() {
+        if self.level_index(key).is_some() || self.try_scripted_level(key) {
             return;
         }
         let depth = self.w.dungeon.depth(key);

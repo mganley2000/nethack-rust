@@ -70,6 +70,9 @@ pub struct GameFlags {
     pub oracle_major: bool,
     #[serde(default)]
     pub quest_rejections: u8,
+    /// Level scripts that failed and fell back to ordinary generation.
+    #[serde(default)]
+    pub script_errors: Vec<String>,
 }
 
 /// An action paused on a prompt.

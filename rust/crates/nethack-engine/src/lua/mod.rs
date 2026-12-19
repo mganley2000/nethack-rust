@@ -1,5 +1,8 @@
-//! Reading NetHack's Lua data files. Only `dat/dungeon.lua` is read so far;
-//! special-level scripts come with the level builder.
+//! Reading NetHack's Lua data files: `dat/dungeon.lua` here, and special
+//! level scripts in [`levels`].
+
+pub(crate) mod levels;
+mod selection;
 
 use std::path::Path;
 

@@ -3,6 +3,7 @@
 
 mod dungeon;
 mod items_combat;
+mod levels;
 mod roles;
 mod scaffold;
 mod soak;
