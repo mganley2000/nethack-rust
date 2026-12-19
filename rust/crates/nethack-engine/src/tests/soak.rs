@@ -28,6 +28,7 @@ fn answer(prompt: &crate::command::Prompt, rng: &mut Rng) -> Command {
         PromptKind::Menu { options, multiple: true } => Choice::Items(options.iter().filter_map(|o| o.object).collect()),
         PromptKind::Menu { options, .. } => Choice::Index(options[0].index),
         PromptKind::Text => Choice::Text(["newt", "blessed +2 long sword", "Elbereth"][rng.rn2(3) as usize].into()),
+        PromptKind::Position { start } => Choice::Pos(start.offset(rng.rn2(5) - 2, rng.rn2(5) - 2)),
     };
     Command::Choose(choice)
 }

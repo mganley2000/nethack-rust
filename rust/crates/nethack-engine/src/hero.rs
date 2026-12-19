@@ -257,6 +257,9 @@ pub struct Hero {
     pub artifact_gifts: u32,
     #[serde(default)]
     pub skills: crate::skills::Skills,
+    /// Ball and chain (`Punished`).
+    #[serde(default)]
+    pub punished: Option<crate::ball::Punishment>,
 }
 
 impl Hero {

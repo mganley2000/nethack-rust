@@ -160,6 +160,9 @@ pub struct LevelFlags {
     pub graveyard: bool,
     pub premapped: bool,
     pub no_monster_generation: bool,
+    /// A wand of stasis keeps teleportation from working until this turn.
+    #[serde(default)]
+    pub stasis_until: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -241,6 +244,8 @@ pub struct Level {
     /// Branch entry (e.g. the Mines staircase) leads here.
     pub branch: Option<(Pos, LevelKey)>,
     pub visited: bool,
+    #[serde(default)]
+    pub clouds: Vec<crate::region::GasCloud>,
 }
 
 impl Level {
@@ -262,6 +267,7 @@ impl Level {
             arrival_message: None,
             branch: None,
             visited: false,
+            clouds: Vec::new(),
         }
     }
 

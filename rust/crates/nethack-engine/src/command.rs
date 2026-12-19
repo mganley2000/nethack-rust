@@ -66,6 +66,7 @@ pub enum Choice {
     Items(Vec<ObjectId>),
     Index(usize),
     Text(String),
+    Pos(crate::geom::Pos),
 }
 
 impl Command {
@@ -163,6 +164,8 @@ pub enum PromptKind {
     Menu { options: Vec<MenuOption>, multiple: bool },
     /// Answer with `Choice::Text`.
     Text,
+    /// Pick a map square (`getpos()`); answer with `Choice::Pos`.
+    Position { start: crate::geom::Pos },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

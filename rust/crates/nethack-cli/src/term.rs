@@ -60,6 +60,17 @@ impl Term {
         }
     }
 
+    /// Show the cursor on map square `x`, `y` (for picking a position).
+    pub fn cursor_at(&mut self, x: u16, y: u16) -> io::Result<()> {
+        queue!(self.out, cursor::MoveTo(x, MAP_TOP + y), cursor::Show)?;
+        self.out.flush()
+    }
+
+    pub fn hide_cursor(&mut self) -> io::Result<()> {
+        queue!(self.out, cursor::Hide)?;
+        self.out.flush()
+    }
+
     pub fn top_line(&mut self, text: &str) -> io::Result<()> {
         queue!(self.out, cursor::MoveTo(0, 0), Clear(ClearType::CurrentLine), ResetColor, Print(text))?;
         self.out.flush()

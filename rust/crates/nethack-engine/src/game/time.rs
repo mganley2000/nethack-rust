@@ -134,6 +134,10 @@ impl Game {
 
     /// Upkeep done once per game turn.
     fn once_per_turn(&mut self) {
+        self.gas_cloud_tick();
+        if self.is_over() {
+            return;
+        }
         self.maybe_spawn_random_monster();
         self.monster_upkeep();
         self.hero_regeneration();

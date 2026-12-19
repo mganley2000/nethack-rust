@@ -9,6 +9,7 @@ mod monster_items;
 mod roles;
 mod saves;
 mod scaffold;
+mod shops_rooms;
 mod skills;
 mod soak;
 mod space_hero;

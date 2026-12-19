@@ -40,7 +40,7 @@ impl Game {
         let light_radius = self.light_radius();
         {
             let level = self.lvl();
-            let boulder = |p: Pos| self.boulder_at(p).is_some();
+            let boulder = |p: Pos| self.boulder_at(p).is_some() || self.gas_at(p);
             if !blind {
                 for y in 0..ROWNO {
                     for x in 0..COLNO {
@@ -90,7 +90,7 @@ impl Game {
 
     /// Line of sight on the current level, with boulders blocking.
     pub(crate) fn clear_line(&self, a: Pos, b: Pos) -> bool {
-        let boulder = |p: Pos| self.boulder_at(p).is_some();
+        let boulder = |p: Pos| self.boulder_at(p).is_some() || self.gas_at(p);
         clear_path(self.lvl(), a, b, &boulder)
     }
 
@@ -153,6 +153,7 @@ impl Game {
                     trap: mem.trap,
                     visible,
                     lit: level.is_lit(p),
+                    gas: visible && level.clouds.iter().any(|c| c.cells.contains(&p)),
                 });
             }
         }

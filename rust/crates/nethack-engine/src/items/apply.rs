@@ -157,6 +157,9 @@ impl Game {
 
     fn magic_whistle(&mut self, id: ObjectId) -> Act {
         self.msg("You produce a strange whistling sound.");
+        if self.lvl().flags.stasis_until >= self.w.turn {
+            return Act::Took;
+        }
         let pets: Vec<_> = self.monsters_here().into_iter().filter(|m| self.mon(*m).is_some_and(|mm| mm.is_tame())).collect();
         let cursed = self.obj(id).is_some_and(|o| o.buc == Buc::Cursed);
         let mut moved = false;

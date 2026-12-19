@@ -817,7 +817,7 @@ impl Game {
         }
         let d = self.mdef(id)?.clone();
         let diff = d.difficulty;
-        let noteleport = self.lvl().flags.no_teleport;
+        let noteleport = self.teleport_blocked();
         let mut tries = 0;
         loop {
             let roll = self.rng().rn2(8 + (diff > 3) as i32 + (diff > 6) as i32 + (diff > 8) as i32);

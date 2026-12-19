@@ -161,6 +161,13 @@ impl Game {
                 self.light_area(true);
             }
             "SECRET_DOOR_DETECTION" => return self.reveal_hidden(8),
+            "STASIS" => {
+                // No message: indistinguishable from other silent wands.
+                let until = self.w.turn + self.rng().rn1(21, 10) as u64;
+                let flags = &mut self.lvl_mut().flags;
+                flags.stasis_until = flags.stasis_until.max(until);
+                return false;
+            }
             "CREATE_MONSTER" => {
                 let n = if self.rng().rn2(23) == 0 { self.rng().rn1(7, 2) } else { 1 };
                 let hero = self.w.hero.pos;
@@ -328,7 +335,7 @@ impl Game {
                 }
             }
             "TELEPORTATION" => {
-                if self.lvl().flags.no_teleport {
+                if self.teleport_blocked() {
                     return false;
                 }
                 self.teleport_monster(id);

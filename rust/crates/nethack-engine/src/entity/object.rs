@@ -73,6 +73,9 @@ pub struct Object {
     /// Left in a shop by the hero without selling it (`no_charge`).
     #[serde(default)]
     pub no_charge: bool,
+    /// Extra weight beyond the catalog's (a punishment ball grown heavier).
+    #[serde(default)]
+    pub weight_bonus: i32,
 }
 
 impl Object {
@@ -100,6 +103,7 @@ impl Object {
             loc: ObjLoc::Limbo,
             eaten: 0,
             no_charge: false,
+            weight_bonus: 0,
         }
     }
 

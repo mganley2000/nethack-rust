@@ -21,6 +21,7 @@ enum Trouble {
     Starving,
     Hit,
     // Minor troubles follow.
+    Punished,
     CursedItems,
     Hungry,
     Poisoned,
@@ -76,6 +77,9 @@ impl Game {
         let (hp, max) = h.current_hp();
         if hp <= 5 || hp * 7 <= max {
             t.push(Trouble::Hit);
+        }
+        if self.punished().is_some() {
+            t.push(Trouble::Punished);
         }
         let cursed_worn = h.equipment.all().iter().any(|o| self.obj(*o).is_some_and(|x| x.buc == Buc::Cursed));
         let loadstone = h.inventory.iter().any(|o| self.is_kind(*o, "LOADSTONE") && self.obj(*o).is_some_and(|x| x.buc == Buc::Cursed));
@@ -270,6 +274,10 @@ impl Game {
                     f.hp = f.hpmax;
                 }
                 self.msg("You feel much better.");
+            }
+            Trouble::Punished => {
+                self.msg("Your chain disappears.");
+                self.unpunish();
             }
             Trouble::CursedItems => {
                 self.uncurse_items(false);

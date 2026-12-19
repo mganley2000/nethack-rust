@@ -302,7 +302,7 @@ impl Game {
         }
         let trap_here = self.lvl().trap_at(m.pos).is_some_and(|t| !matches!(t.kind, TrapKind::Pit | TrapKind::SpikedPit | TrapKind::Web | TrapKind::BearTrap));
         let terrain = self.lvl().terrain(m.pos);
-        let noteleport = self.lvl().flags.no_teleport;
+        let noteleport = self.teleport_blocked();
         for &o in &m.inventory {
             if found.is_some() && self.rng().rn2(3) == 0 {
                 break;
@@ -434,7 +434,7 @@ impl Game {
                 }
                 self.move_monster(id, p);
                 if kind == TrapKind::Teleport {
-                    if !self.lvl().flags.no_teleport {
+                    if !self.teleport_blocked() {
                         self.teleport_monster(id);
                     }
                 } else if let Some(dest) = self.w.dungeon.below(self.here()) {
@@ -575,7 +575,7 @@ impl Game {
 
     /// `m_tele()`.
     fn monster_teleports(&mut self, id: MonsterId, learn: Option<ObjectId>) {
-        if self.lvl().flags.no_teleport {
+        if self.teleport_blocked() {
             return;
         }
         if let Some(o) = learn {
@@ -643,7 +643,7 @@ impl Game {
             match k.as_str() {
                 "WAN_STRIKING" if charged && !self.m_seenres(id, seen::MAGR) => consider(8, Offense::Striking(o), &mut best),
                 "WAN_TELEPORTATION"
-                    if charged && !self.hero_has(Property::TeleportControl) && !self.lvl().flags.no_teleport && {
+                    if charged && !self.hero_has(Property::TeleportControl) && !self.teleport_blocked() && {
                         let on_scary = self.hero_on_elbereth();
                         let stairs = self.lvl().stairs.iter().any(|s| s.pos == self.w.hero.pos);
                         on_scary || stairs
@@ -853,7 +853,7 @@ impl Game {
                     } else if self.can_see_monster(victim) {
                         self.msg(format!("The wand misses {}.", self.mon_nam(victim)));
                     }
-                } else if !self.lvl().flags.no_teleport {
+                } else if !self.teleport_blocked() {
                     self.teleport_monster(victim);
                 }
                 range -= 3;

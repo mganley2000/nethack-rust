@@ -67,9 +67,13 @@ impl Game {
         if self.boulder_at(to).is_some() && !self.push_boulder(to, dir) {
             return Act::Free;
         }
+        let Some(dragging) = self.drag_ball(to) else { return Act::Free };
         self.w.hero.pos = to;
         self.event(GameEvent::HeroMoved { from, to });
         self.after_hero_moved(from, to);
+        if dragging {
+            self.make_helpless(2, "");
+        }
         Act::Took
     }
 
@@ -381,7 +385,15 @@ impl Game {
         let from = self.here();
         match stair.dest {
             Some(dest) => {
+                let dropped = if up { Vec::new() } else { self.drag_down() };
+                if self.is_over() {
+                    return Act::Took;
+                }
                 self.change_level(dest, Arrival::Stairs { from, up });
+                let here = self.w.hero.pos;
+                for o in dropped {
+                    self.place_here(o, here);
+                }
                 Act::Took
             }
             None if up => {
@@ -431,6 +443,7 @@ impl Game {
         };
         self.w.hero.level = dest;
         self.w.hero.pos = pos;
+        self.ball_follows();
         self.w.hero.trapped = None;
         self.w.hero.held_by = None;
         self.w.occupation = None;

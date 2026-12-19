@@ -214,7 +214,9 @@ impl Game {
             ObjectClass::Spbook => self.bless_or_curse(id, 17),
             ObjectClass::Wand => {
                 let s = if def.id == "WAN_WISHING" {
-                    self.rng().rnd(3)
+                    1
+                } else if def.id == "WAN_STASIS" {
+                    self.rng().rn1(4, 3)
                 } else if def.zap_style() == Some(ZapStyle::NoDirection) {
                     self.rng().rn1(5, 11)
                 } else {

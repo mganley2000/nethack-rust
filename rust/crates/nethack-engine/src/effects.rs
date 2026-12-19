@@ -76,15 +76,22 @@ impl Game {
         }
     }
 
+    /// `noteleport_level()`: the level forbids teleporting, or a wand of
+    /// stasis is in effect.
+    pub(crate) fn teleport_blocked(&self) -> bool {
+        self.lvl().flags.no_teleport || self.lvl().flags.stasis_until >= self.w.turn
+    }
+
     /// Teleport within the level (`tele()`). False if the level forbids it.
     pub(crate) fn teleport_hero(&mut self) -> bool {
-        if self.lvl().flags.no_teleport {
+        if self.teleport_blocked() {
             self.msg("A mysterious force prevents you from teleporting!");
             return false;
         }
         let from = self.w.hero.pos;
         let to = self.random_arrival(self.here());
         self.w.hero.pos = to;
+        self.ball_follows();
         self.w.hero.trapped = None;
         self.event(GameEvent::HeroMoved { from, to });
         self.hero_crossed(from, to);
@@ -94,7 +101,7 @@ impl Game {
 
     /// `level_tele()` without control: a random level near this one.
     pub(crate) fn level_teleport_hero(&mut self) {
-        if self.lvl().flags.no_teleport {
+        if self.teleport_blocked() {
             self.msg("You feel very disoriented for a moment.");
             return;
         }

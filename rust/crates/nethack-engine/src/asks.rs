@@ -34,6 +34,8 @@ pub enum PendingEffect {
     EngraveAdd(crate::engrave::EngraveSetup),
     /// What to write.
     EngraveText(crate::engrave::EngraveSetup),
+    /// Where to put a stinking cloud; `sign` is the scroll's -1/0/+1.
+    StinkingCloud { sign: i32 },
 }
 
 fn text_prompt(text: &str) -> Prompt {
@@ -210,6 +212,19 @@ impl Game {
             }
             PendingEffect::EatTin { tin, variety } => self.finish_tin(tin, variety, answer == Some(Choice::Yes)),
             e @ (PendingEffect::EngraveAdd(_) | PendingEffect::EngraveText(_)) => self.resolve_engraving(e, answer),
+            PendingEffect::StinkingCloud { sign } => match answer {
+                Some(Choice::Pos(p)) if self.can_center_cloud(p) => {
+                    self.create_gas_cloud(p, (15 + 10 * sign).max(1) as usize, 8 + 4 * sign, true);
+                }
+                Some(Choice::Pos(_)) => {
+                    if self.hero_has(nethack_content::Property::Halluc) {
+                        self.msg("Ugh... someone cut the cheese.");
+                    } else {
+                        self.msg("The scroll crumbles with a whiff of rotten eggs.");
+                    }
+                }
+                _ => self.msg("Never mind."),
+            },
         }
     }
 

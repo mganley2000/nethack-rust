@@ -230,6 +230,7 @@ impl Game {
             pantheon,
             artifact_gifts: 0,
             skills: Default::default(),
+            punished: None,
             name: cfg.name.clone(),
             role: role_idx,
             race: race_idx,

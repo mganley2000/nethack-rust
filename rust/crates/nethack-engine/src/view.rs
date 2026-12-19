@@ -39,6 +39,9 @@ pub struct CellView {
     /// In view right now (as opposed to remembered).
     pub visible: bool,
     pub lit: bool,
+    /// A gas cloud is visible here.
+    #[serde(default)]
+    pub gas: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

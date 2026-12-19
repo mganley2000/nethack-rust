@@ -8,6 +8,7 @@
 
 mod action;
 pub mod asks;
+pub mod ball;
 mod combat;
 pub mod command;
 mod effects;
@@ -34,6 +35,7 @@ mod pets;
 mod polyself;
 pub mod props;
 mod quest;
+pub mod region;
 pub mod rng;
 pub mod save;
 mod shop;

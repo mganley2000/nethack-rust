@@ -2,8 +2,9 @@
 
 use std::io;
 
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent};
 use nethack_engine::command::{MenuOption, Prompt, PromptKind};
+use nethack_engine::geom::Pos;
 use nethack_engine::Choice;
 
 use crate::keys;
@@ -56,7 +57,44 @@ pub fn answer(term: &mut Term, prompt: &Prompt) -> io::Result<Option<Choice>> {
         }
         PromptKind::Menu { options, multiple } => menu(term, &prompt.text, options, *multiple),
         PromptKind::Text => Ok(term.read_line(&format!("{} ", prompt.text))?.map(Choice::Text)),
+        PromptKind::Position { start } => position(term, &prompt.text, *start),
     }
+}
+
+/// `getpos()`: move a cursor with the direction keys (capitals move 8),
+/// then `.`, `,`, `;`, `:` or Enter to pick.
+fn position(term: &mut Term, text: &str, start: Pos) -> io::Result<Option<Choice>> {
+    let mut p = start;
+    term.top_line(&format!("{text} (move the cursor, then . to pick)"))?;
+    let picked = loop {
+        term.cursor_at(p.x as u16, p.y as u16)?;
+        let k = term.key()?;
+        match k.code {
+            KeyCode::Esc => break None,
+            KeyCode::Enter | KeyCode::Char('.' | ',' | ';' | ':') => break Some(Choice::Pos(p)),
+            KeyCode::Char(c) if c.is_ascii_uppercase() => {
+                let lower = KeyEvent::new(KeyCode::Char(c.to_ascii_lowercase()), k.modifiers);
+                if let Some(d) = keys::direction(&lower) {
+                    for _ in 0..8 {
+                        let next = p.step(d);
+                        if next.is_ok() {
+                            p = next;
+                        }
+                    }
+                }
+            }
+            _ => {
+                if let Some(d) = keys::direction(&k) {
+                    let next = p.step(d);
+                    if next.is_ok() {
+                        p = next;
+                    }
+                }
+            }
+        }
+    };
+    term.hide_cursor()?;
+    Ok(picked)
 }
 
 fn menu_letter(i: usize) -> char {

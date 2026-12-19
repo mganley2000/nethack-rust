@@ -40,7 +40,9 @@ pub fn map_glyphs(view: &PlayerView) -> Vec<Vec<Glyph>> {
             let p = Pos::new(x, y);
             let Some(c) = view.cell(p) else { continue };
             let dim = !c.visible;
-            let g = if let Some(o) = &c.object {
+            let g = if c.gas {
+                Glyph { ch: '#', color: Color::Magenta, dim }
+            } else if let Some(o) = &c.object {
                 Glyph { ch: o.class.symbol(), color: o.color, dim }
             } else if c.trap.is_some() {
                 Glyph { ch: '^', color: Color::Magenta, dim }

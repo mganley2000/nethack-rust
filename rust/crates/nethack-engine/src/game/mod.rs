@@ -406,6 +406,7 @@ fn choice_fits(kind: &PromptKind, c: &Choice) -> bool {
         }
         (PromptKind::Menu { options, .. }, Choice::Index(i)) => options.iter().any(|o| o.index == *i),
         (PromptKind::Text, Choice::Text(_)) => true,
+        (PromptKind::Position { .. }, Choice::Pos(p)) => p.is_ok(),
         _ => false,
     }
 }

@@ -36,6 +36,9 @@ impl Game {
                 self.msg("You cannot lift the boulder.");
                 continue;
             }
+            if self.punished().is_some_and(|p| p.chain == id) {
+                continue;
+            }
             let is_gold = self.otyp(id).is_some_and(|k| self.cat.object(k).class == ObjectClass::Coin);
             if !is_gold && self.inventory_full() {
                 self.msg(format!("You have no room for {}.", self.the_obj(id)));

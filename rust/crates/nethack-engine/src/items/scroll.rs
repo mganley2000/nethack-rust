@@ -160,6 +160,9 @@ impl Game {
                 }
                 self.msg("You feel like someone is helping you.");
                 self.uncurse_items(blessed);
+                if !confused {
+                    self.unpunish();
+                }
             }
             "SCR_TELEPORTATION" => {
                 if confused || cursed {
@@ -304,15 +307,19 @@ impl Game {
                 }
             }
             "SCR_STINKING_CLOUD" => {
-                self.msg("You smell rotten eggs.");
-                return false;
+                let known = self.w.discoveries.is_known(&self.cat, o.kind);
+                if !known {
+                    self.msg("You have found a scroll of stinking cloud!");
+                }
+                let text = format!("Where do you want to center the {}cloud?", if known { "stinking " } else { "" });
+                let prompt = crate::command::Prompt { text, kind: crate::command::PromptKind::Position { start: self.w.hero.pos } };
+                self.ask(prompt, crate::asks::PendingEffect::StinkingCloud { sign: o.buc.sign() });
             }
             "SCR_PUNISHMENT" => {
                 if blessed || confused {
                     self.msg("You feel guilty.");
                 } else {
-                    self.msg("You are being punished for your misbehavior!");
-                    self.w.hero.luck -= 1;
+                    self.punish(cursed);
                 }
             }
             "SCR_BLANK_PAPER" => {

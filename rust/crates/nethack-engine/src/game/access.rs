@@ -272,7 +272,7 @@ impl Game {
             Some(m) if def.id == "CORPSE" || def.id == "STATUE" => self.cat.monster(m).weight as i32,
             _ => def.weight,
         };
-        let mut w = base * o.quantity;
+        let mut w = base * o.quantity + o.weight_bonus;
         if !o.contents.is_empty() {
             let cw: i32 = o.contents.iter().map(|c| self.obj_weight(*c)).sum();
             w += if def.id == "BAG_OF_HOLDING" {

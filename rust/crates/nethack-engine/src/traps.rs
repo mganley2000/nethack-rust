@@ -408,7 +408,7 @@ impl Game {
                     None => true,
                 }
             }
-            TrapKind::Teleport if !self.lvl().flags.no_teleport => {
+            TrapKind::Teleport if !self.teleport_blocked() => {
                 self.teleport_monster(id);
                 true
             }
