@@ -1361,7 +1361,7 @@ impl Game {
     }
 
     /// `potionbreathe()` for the potions monsters throw.
-    fn potion_vapors(&mut self, kind: &str) {
+    pub(crate) fn potion_vapors(&mut self, kind: &str) {
         match kind {
             "POT_SLEEPING" => {
                 if self.hero_has(Property::FreeAction) || self.hero_has(Property::SleepRes) {

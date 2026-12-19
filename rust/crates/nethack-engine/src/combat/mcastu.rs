@@ -468,6 +468,7 @@ impl Game {
             Spell::FirePillar => {
                 self.msg("A pillar of fire strikes all around you!");
                 dmg = self.rng().d(8, 6);
+                let orig = dmg;
                 let res = self.hero_has(Property::FireRes);
                 self.monsters_see_resist(seen::FIRE, res);
                 if res {
@@ -477,6 +478,7 @@ impl Game {
                     dmg = (dmg + 1) / 2;
                 }
                 self.burn_hero_armor();
+                self.destroy_items(None, crate::destroy::Element::Fire, orig);
             }
             Spell::Lightning => {
                 self.msg("A bolt of lightning strikes down at you from above!");
@@ -486,11 +488,13 @@ impl Game {
                     return;
                 }
                 dmg = self.rng().d(8, 6);
+                let orig = dmg;
                 let res = self.hero_has(Property::ShockRes);
                 self.monsters_see_resist(seen::ELEC, res);
                 if res {
                     dmg = 0;
                 }
+                self.destroy_items(None, crate::destroy::Element::Elec, orig);
                 if half {
                     dmg = (dmg + 1) / 2;
                 }

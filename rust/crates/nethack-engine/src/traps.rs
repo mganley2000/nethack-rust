@@ -170,10 +170,10 @@ impl Game {
             TrapKind::Rust => self.rust_trap(),
             TrapKind::Fire => {
                 self.msg("A tower of flame erupts from the floor!");
+                let d = self.rng().d(2, 4);
                 if self.hero_has(Property::FireRes) {
                     self.msg("But it doesn't feel hot!");
                 } else {
-                    let d = self.rng().d(2, 4);
                     let h = &mut self.w.hero;
                     if h.hpmax > h.xlevel {
                         let loss = self.w.rng.rn2(h.hpmax.min(d + 1));
@@ -181,6 +181,9 @@ impl Game {
                         h.hp = h.hp.min(h.hpmax);
                     }
                     self.hurt_hero(d, "a fire trap");
+                }
+                if !self.is_over() {
+                    self.destroy_items(None, crate::destroy::Element::Fire, d);
                 }
             }
             TrapKind::Pit | TrapKind::SpikedPit => {

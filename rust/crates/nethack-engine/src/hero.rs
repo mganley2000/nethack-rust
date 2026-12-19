@@ -260,6 +260,9 @@ pub struct Hero {
     /// Ball and chain (`Punished`).
     #[serde(default)]
     pub punished: Option<crate::ball::Punishment>,
+    /// Exercise (positive) or abuse built up per attribute (`AEXE()`).
+    #[serde(default)]
+    pub exercise: [i32; 6],
 }
 
 impl Hero {

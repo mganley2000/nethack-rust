@@ -47,6 +47,12 @@ pub enum PendingEffect {
     /// Where a fireball or cone of cold cast at Skilled lands
     /// (`throwspell()`).
     ThrowSpell { cold: bool },
+    /// "You did N zorkmids worth of damage!  Pay?"
+    PayDamage { keeper: crate::ids::MonsterId, cost: i64 },
+    /// "Dip it into the fountain?" (or pool).
+    DipHere { item: ObjectId },
+    /// What to dip `item` into.
+    DipInto { item: ObjectId },
 }
 
 fn text_prompt(text: &str) -> Prompt {
@@ -253,6 +259,16 @@ impl Game {
             PendingEffect::ThrowSpell { cold } => match answer {
                 Some(Choice::Pos(p)) => self.throw_spell_at(p, cold),
                 _ => {}
+            },
+            PendingEffect::PayDamage { keeper, cost } => self.answer_damage_bill(keeper, cost, answer != Some(Choice::No)),
+            PendingEffect::DipHere { item } => match answer {
+                Some(Choice::Yes) => self.dip_here(item),
+                Some(Choice::No) => self.ask_dip_into(item),
+                _ => self.msg("Never mind."),
+            },
+            PendingEffect::DipInto { item } => match answer {
+                Some(Choice::Item(p)) => self.dip_into(item, p),
+                _ => self.msg("Never mind."),
             },
         }
     }

@@ -74,6 +74,7 @@ impl Game {
             return Act::Took;
         }
         self.w.hero.pw -= energy;
+        self.exercise(Attribute::Wis, true);
         self.w.hero.nutrition -= self.casting_hunger(energy);
         if let Some(school) = def.skill.clone() {
             self.use_skill(&school, level);

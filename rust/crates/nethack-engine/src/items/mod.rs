@@ -4,6 +4,7 @@
 mod accessory;
 mod apply;
 mod container;
+mod dip;
 mod eat;
 pub(crate) mod music;
 mod pickup;

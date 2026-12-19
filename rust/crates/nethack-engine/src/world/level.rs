@@ -363,6 +363,23 @@ pub struct Level {
     /// Bubbles move front to back on alternate turns.
     #[serde(default)]
     pub bubbles_up: bool,
+    /// The turn the hero last left, so time can catch up on return.
+    #[serde(default)]
+    pub left_at: u64,
+    /// Shop walls and doors the hero broke, awaiting repair
+    /// (`level.damagelist`).
+    #[serde(default)]
+    pub damage: Vec<ShopDamage>,
+}
+
+/// One broken spot of a shop (`struct damage`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ShopDamage {
+    pub pos: Pos,
+    /// What it was before.
+    pub terrain: Terrain,
+    pub when: u64,
+    pub cost: i64,
 }
 
 impl Level {
@@ -391,6 +408,8 @@ impl Level {
             timers: Vec::new(),
             bubbles: Vec::new(),
             bubbles_up: false,
+            left_at: 0,
+            damage: Vec::new(),
         }
     }
 

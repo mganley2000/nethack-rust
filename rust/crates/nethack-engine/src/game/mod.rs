@@ -127,6 +127,14 @@ pub struct GameFlags {
     /// (`context.mysteryforce`).
     #[serde(default)]
     pub mystery_force: i32,
+    /// When exercise next gets its chance to change attributes
+    /// (`context.next_attrib_check`).
+    #[serde(default)]
+    pub next_attrib_check: u64,
+    /// A thief waiting for the hero to finish taking off armor
+    /// (`stealmid`, `stealoid`).
+    #[serde(default)]
+    pub theft: Option<(crate::ids::MonsterId, crate::ids::ObjectId)>,
 }
 
 /// An action paused on a prompt.

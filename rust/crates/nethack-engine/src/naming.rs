@@ -223,7 +223,8 @@ impl Game {
             _ => format!("thoroughly {} ", erosion_word(def.material, "")),
         };
         let poisoned = if def.class == ObjectClass::Weapon && o.poisoned && self.is_poisonable(id) { "poisoned " } else { "" };
-        format!("{eroded}{poisoned}{base}")
+        let diluted = if def.class == ObjectClass::Potion && o.diluted { "diluted " } else { "" };
+        format!("{eroded}{poisoned}{diluted}{base}")
     }
 
     /// `doname()`: full description for inventory and messages.

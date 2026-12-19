@@ -66,7 +66,7 @@ impl Game {
         Some((r, keeper))
     }
 
-    fn keeper_name(&self, k: MonsterId) -> String {
+    pub(crate) fn keeper_name(&self, k: MonsterId) -> String {
         self.mon(k).and_then(|m| m.name.clone()).unwrap_or_else(|| "the shopkeeper".into())
     }
 
@@ -225,7 +225,7 @@ impl Game {
 
     /// `check_credit()`: spend store credit on `tmp`; returns what is left
     /// to pay.
-    fn use_credit(&mut self, k: MonsterId, tmp: i64) -> i64 {
+    pub(crate) fn use_credit(&mut self, k: MonsterId, tmp: i64) -> i64 {
         let credit = self.keeper_state(k).map_or(0, |s| s.credit);
         if credit == 0 {
             return tmp;
@@ -375,6 +375,7 @@ impl Game {
 
     /// The shopkeeper's move: guard the door while the hero owes money.
     pub(crate) fn shopkeeper_turn(&mut self, k: MonsterId) {
+        self.shk_fixes_damage(k);
         let Some(s) = self.keeper_state(k) else { return };
         let Some(m) = self.mon(k).cloned() else { return };
         let hero = self.w.hero.pos;
@@ -512,7 +513,7 @@ impl Game {
     }
 
     /// `hot_pursuit()`: angry, and after the hero.
-    fn hot_pursuit(&mut self, k: MonsterId) {
+    pub(crate) fn hot_pursuit(&mut self, k: MonsterId) {
         self.anger(k);
         if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
             s.following = true;
@@ -631,18 +632,6 @@ impl Game {
         if let Some((r, _)) = self.shop_at(self.w.hero.pos) {
             self.leave_shop(r, false);
         }
-    }
-
-    /// A shop door was broken: the shopkeeper wants it paid for.
-    pub(crate) fn shop_door_broken(&mut self, door: Pos) {
-        let keeper = self.lvl().rooms.iter().find(|r| matches!(r.kind, RoomKind::Shop(_)) && r.doors.contains(&door)).and_then(|r| r.keeper);
-        let Some(k) = keeper.filter(|k| self.mon(*k).is_some()) else { return };
-        let name = self.keeper_name(k);
-        self.msg(format!("{name} shouts: \"Who dared break my door?\""));
-        if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
-            s.debit += 400;
-        }
-        self.msg("\"Cad!  You did 400 zorkmids worth of damage!\"");
     }
 
     /// `costly_gold()`: picking up the shop's gold spends credit or runs up
@@ -778,7 +767,7 @@ impl Game {
         }
     }
 
-    fn give_monster_gold(&mut self, k: MonsterId, amount: i64) {
+    pub(crate) fn give_monster_gold(&mut self, k: MonsterId, amount: i64) {
         let g = self.kind_of("GOLD_PIECE");
         let coins = self.make_object(g, false);
         if let Some(o) = self.obj_mut(coins) {

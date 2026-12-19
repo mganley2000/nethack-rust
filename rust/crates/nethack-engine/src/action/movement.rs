@@ -187,6 +187,7 @@ impl Game {
             _ => {
                 self.place_object(boulder, key, beyond);
                 self.msg("With great effort you move the boulder.");
+                self.exercise(nethack_content::Attribute::Str, true);
             }
         }
         true
@@ -222,7 +223,7 @@ impl Game {
 
     /// Arrival effects of a step: shops and temples, traps, and noticing
     /// what lies here.
-    fn after_hero_moved(&mut self, from: Pos, at: Pos) {
+    pub(crate) fn after_hero_moved(&mut self, from: Pos, at: Pos) {
         self.smudge_engravings(from, at);
         self.hero_crossed(from, at);
         let level = self.here();
@@ -273,12 +274,14 @@ impl Game {
                     self.lvl_mut().set_terrain(p, t);
                     self.event(GameEvent::TerrainChanged { pos: p, terrain: t });
                     self.msg("You find a hidden door.");
+                    self.exercise(nethack_content::Attribute::Wis, true);
                     self.interrupt();
                 }
                 Terrain::SecretCorridor if self.w.rng.rnl(7 - bonus, luck) == 0 => {
                     self.lvl_mut().set_terrain(p, Terrain::Corridor);
                     self.event(GameEvent::TerrainChanged { pos: p, terrain: Terrain::Corridor });
                     self.msg("You find a hidden passage.");
+                    self.exercise(nethack_content::Attribute::Wis, true);
                     self.interrupt();
                 }
                 _ => {}
@@ -290,6 +293,7 @@ impl Game {
                         t.seen = true;
                     }
                     self.msg(format!("You find {}.", crate::naming::an(kind.name())));
+                    self.exercise(nethack_content::Attribute::Wis, true);
                     self.interrupt();
                 }
             }
@@ -449,6 +453,11 @@ impl Game {
         for f in &followers {
             self.unplace_monster(*f);
         }
+        let turn = self.w.turn;
+        if let Some(l) = self.level_mut(from) {
+            l.left_at = turn;
+        }
+        let returning = self.level(dest).is_some_and(|l| l.visited);
         self.ensure_level(dest);
         let pos = match how {
             Arrival::Stairs { from, up } => {
@@ -491,6 +500,11 @@ impl Game {
             }
         }
         self.event(GameEvent::LevelChanged { from, to: dest });
+        if returning {
+            let away = turn.saturating_sub(self.level(dest).map_or(turn, |l| l.left_at));
+            self.burn_while_away(away);
+            self.fix_shop_damage();
+        }
         let first_visit = self.level(dest).is_some_and(|l| !l.visited);
         if first_visit {
             let message = self.level_mut(dest).and_then(|l| {

@@ -38,6 +38,7 @@ impl Game {
                 None => self.quaff(None),
             },
             Quaff(item) => self.quaff(item),
+            Dip { item, into } => self.dip(item, into),
             Read { item, target, text } => self.read(item, target, text),
             Zap { item, aim, text } => self.zap(item, aim, text),
             Throw { item, dir } => self.throw(item, dir),

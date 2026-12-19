@@ -53,6 +53,7 @@ impl Game {
                 return Act::Took;
             }
             self.msg(format!("You kick {name}."));
+            self.exercise(nethack_content::Attribute::Dex, true);
             self.damage_monster(m, dmg, Killer::Hero);
             return Act::Took;
         }
@@ -72,7 +73,8 @@ impl Game {
                     self.lvl_mut().set_terrain(target, Terrain::Door(new));
                     self.event(GameEvent::TerrainChanged { pos: target, terrain: Terrain::Door(new) });
                     self.msg(if shatter { "As you kick the door, it shatters to pieces!" } else { "As you kick the door, it crashes open!" });
-                    self.shop_door_broken(target);
+                    self.shop_damage(target, t, crate::shopdmg::SHOP_DOOR_COST);
+                    self.pay_for_damage("break", false);
                 } else {
                     self.msg("WHAMM!!");
                 }

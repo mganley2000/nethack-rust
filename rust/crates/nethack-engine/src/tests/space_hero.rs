@@ -76,6 +76,7 @@ fn close_and_reopen() {
 #[test]
 fn boulders_move_until_blocked() {
     let mut g = arena("Valkyrie", &["------", "|@0..|", "------"]);
+    g.lvl_mut().flags.no_monster_generation = true;
     let out = submit(&mut g, Command::Move(Dir::E));
     assert!(said(&out, "With great effort you move the boulder."));
     assert_eq!(g.hero().pos, at(2, 1));

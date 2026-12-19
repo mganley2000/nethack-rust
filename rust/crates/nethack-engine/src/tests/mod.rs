@@ -5,6 +5,7 @@ mod catalog_ids;
 mod combat_gaps;
 mod dungeon;
 mod endgame;
+mod item_gaps;
 mod items_combat;
 mod levels;
 mod monster_items;

@@ -106,6 +106,7 @@ pub fn extended(name: &str) -> Option<Command> {
         "kick" => Command::Kick(None),
         "pay" => Command::Pay,
         "enhance" => Command::Enhance(None),
+        "dip" => Command::Dip { item: None, into: None },
         "search" => Command::Search,
         "up" => Command::GoUp,
         "down" => Command::GoDown,
@@ -118,7 +119,7 @@ pub const HELP: &[&str] = &[
     ". rest   s search   o open   c close   < up   > down   ^D kick",
     ", pick up   d drop   w wield   W wear   T take off   P put on   R remove",
     "e eat   q quaff   r read   z zap   t throw   f fire   Z cast   a apply",
-    "i inventory   # extended command (pray, sit, chat, loot, offer, pay)",
+    "i inventory   # extended command (pray, sit, chat, loot, offer, pay, dip)",
     "^R redraw   S save and quit   Q quit without saving",
 ];
 

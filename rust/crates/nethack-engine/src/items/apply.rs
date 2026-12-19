@@ -27,7 +27,7 @@ impl Game {
     pub(crate) fn apply(&mut self, item: Option<ObjectId>, aim: Option<Aim>, target: Option<ObjectId>) -> Act {
         let Some(id) = item else {
             return self.ask_item("What do you want to use or apply?", "use or apply", |g, id| {
-                g.object_is_class(id, ObjectClass::Tool) || DIGGERS.contains(&g.kind_id(id).as_str())
+                g.object_is_class(id, ObjectClass::Tool) || DIGGERS.contains(&g.kind_id(id).as_str()) || g.is_kind(id, "POT_OIL")
             });
         };
         if !self.carried(id) {
@@ -40,6 +40,7 @@ impl Game {
                 self.offer_to_attach(id, c)
             }
             k if LIGHTS.contains(&k) => self.toggle_light(id),
+            "POT_OIL" => self.light_potion(id),
             "BELL" | "BELL_OF_OPENING" => self.use_bell(id),
             "CANDELABRUM_OF_INVOCATION" => self.use_candelabrum(id),
             "UNICORN_HORN" => self.unicorn_horn(id),
@@ -75,20 +76,6 @@ impl Game {
                 Act::Free
             }
         }
-    }
-
-    fn toggle_light(&mut self, id: ObjectId) -> Act {
-        let lit = self.obj(id).is_some_and(|o| o.lit);
-        if !lit {
-            self.usage_fee(id, false);
-        }
-        if let Some(o) = self.obj_mut(id) {
-            o.lit = !lit;
-        }
-        let name = self.your_obj(id);
-        self.msg(format!("{} is now {}.", capitalize(&name), if lit { "off" } else { "on" }));
-        self.update_vision();
-        Act::Took
     }
 
     /// `use_unihorn()`: fix a few random ailments.
@@ -287,7 +274,8 @@ impl Game {
             return true;
         }
         let maze = self.lvl().flags.maze_like;
-        let (new, text) = match self.lvl().terrain(target) {
+        let was = self.lvl().terrain(target);
+        let (new, text) = match was {
             Terrain::Tree => (Terrain::Room, "You cut down the tree."),
             Terrain::Wall(_) | Terrain::SecretDoor => {
                 (if maze { Terrain::Room } else { Terrain::Door(DoorState::NoDoor) }, "You make an opening in the wall.")
@@ -298,6 +286,11 @@ impl Game {
         self.event(GameEvent::TerrainChanged { pos: target, terrain: new });
         self.msg(text);
         self.update_vision();
+        if was.is_wall() {
+            let cost = 10 * self.str_score() as i64;
+            self.shop_damage(target, was, cost);
+            self.pay_for_damage("damage", false);
+        }
         true
     }
 
@@ -362,6 +355,7 @@ impl Game {
         if target.dist(self.w.hero.pos) != 1 {
             return true;
         }
+        self.exercise(Attribute::Dex, true);
         if self.rng().rn2(100) >= chance {
             return false;
         }

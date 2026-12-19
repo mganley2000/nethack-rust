@@ -314,5 +314,6 @@ impl Game {
                 level.memory[p].terrain = Some(t);
             }
         }
+        self.exercise(nethack_content::Attribute::Wis, true);
     }
 }

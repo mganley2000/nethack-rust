@@ -286,6 +286,10 @@ impl Game {
         if seen {
             self.msg(text);
         }
+        if effect == "STRIKING" {
+            self.shop_damage(p, Terrain::Door(state), crate::shopdmg::SHOP_DOOR_COST);
+            self.pay_for_damage("destroy", false);
+        }
         Some(seen)
     }
 
@@ -587,6 +591,7 @@ impl Game {
         let mut p = self.w.hero.pos;
         let maze = self.lvl().flags.maze_like;
         let mut dug = false;
+        let (mut shop_hit, mut shop_door) = (false, false);
         while depth > 0 {
             depth -= 1;
             p = p.step(dir);
@@ -602,10 +607,16 @@ impl Game {
                 }
                 continue;
             }
-            let new = match self.lvl().terrain(p) {
+            let was = self.lvl().terrain(p);
+            let new = match was {
                 Terrain::Stone | Terrain::SecretCorridor => Some(Terrain::Corridor),
                 Terrain::Wall(_) | Terrain::SecretDoor => {
                     depth -= 2;
+                    if was.is_wall() {
+                        let before = self.lvl().damage.len();
+                        self.shop_damage(p, was, crate::shopdmg::SHOP_WALL_COST);
+                        shop_hit |= self.lvl().damage.len() > before;
+                    }
                     Some(if maze { Terrain::Room } else { Terrain::Door(DoorState::NoDoor) })
                 }
                 Terrain::Door(DoorState::Closed | DoorState::Locked) => {
@@ -613,6 +624,9 @@ impl Game {
                     if self.can_see(p) {
                         self.msg("The door is razed!");
                     }
+                    let before = self.lvl().damage.len();
+                    self.shop_damage(p, was, crate::shopdmg::SHOP_DOOR_COST);
+                    shop_door |= self.lvl().damage.len() > before;
                     Some(Terrain::Door(DoorState::Broken))
                 }
                 _ => None,
@@ -625,6 +639,9 @@ impl Game {
         }
         if dug {
             self.update_vision();
+        }
+        if shop_hit || shop_door {
+            self.pay_for_damage(if shop_door { "destroy" } else { "dig into" }, false);
         }
         dug
     }
@@ -667,6 +684,15 @@ impl Game {
                     self.event(GameEvent::TerrainChanged { pos: next, terrain: t });
                     if self.can_see(next) {
                         self.msg(text);
+                    }
+                    if by == Killer::Hero {
+                        self.shop_damage(next, Terrain::Door(s), crate::shopdmg::SHOP_DOOR_COST);
+                        let what = match kind {
+                            RayKind::Fire => "burn away",
+                            RayKind::Cold => "shatter",
+                            _ => "destroy",
+                        };
+                        self.pay_for_damage(what, false);
                     }
                     path.push(next);
                     break;
@@ -793,6 +819,18 @@ impl Game {
         if dmg > 0 && !matches!(kind, RayKind::Death | RayKind::Disintegration) && self.monster_resists(id, level) {
             dmg /= 2;
         }
+        let el = match kind {
+            RayKind::Fire => Some(crate::destroy::Element::Fire),
+            RayKind::Cold => Some(crate::destroy::Element::Cold),
+            RayKind::Lightning => Some(crate::destroy::Element::Elec),
+            _ => None,
+        };
+        if let Some(el) = el {
+            if self.rng().rn2(3) == 0 {
+                let orig = self.rng().d(dice, 6);
+                dmg += self.destroy_items(Some(id), el, orig);
+            }
+        }
         if dmg > 0 {
             self.damage_monster(id, dmg, by);
         } else {
@@ -828,16 +866,20 @@ impl Game {
                 }
             }
             RayKind::Fire | RayKind::Cold | RayKind::Lightning => {
-                let (res, text) = match kind {
-                    RayKind::Fire => (Property::FireRes, "You don't feel hot!"),
-                    RayKind::Cold => (Property::ColdRes, "You don't feel cold."),
-                    _ => (Property::ShockRes, "You aren't affected."),
+                let (res, text, el) = match kind {
+                    RayKind::Fire => (Property::FireRes, "You don't feel hot!", crate::destroy::Element::Fire),
+                    RayKind::Cold => (Property::ColdRes, "You don't feel cold.", crate::destroy::Element::Cold),
+                    _ => (Property::ShockRes, "You aren't affected.", crate::destroy::Element::Elec),
                 };
                 self.msg(format!("The {name} hits you!"));
+                let orig = self.rng().d(dice, 6);
                 if self.hero_has(res) {
                     self.msg(text);
                 } else {
-                    dmg = self.rng().d(dice, 6);
+                    dmg = orig;
+                }
+                if self.rng().rn2(3) == 0 {
+                    self.destroy_items(None, el, orig);
                 }
                 if kind == RayKind::Lightning {
                     let t = self.rng().d(dice, 50);

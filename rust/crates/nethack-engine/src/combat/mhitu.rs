@@ -38,7 +38,7 @@ impl Game {
         }
         let attacks = self.cat.monster(m.kind).attacks.clone();
         for (i, a) in attacks.iter().enumerate() {
-            if self.is_over() || self.mon(id).is_none() {
+            if self.is_over() || self.mon(id).is_none_or(|mm| !mm.pos.is_adjacent(self.w.hero.pos)) {
                 return;
             }
             match a.at {
@@ -123,10 +123,39 @@ impl Game {
             }
         }
         let rider = matches!(a.ad, DamageType::Death | DamageType::Famine | DamageType::Pestilence);
-        if !rider {
+        let animal = self.cat.monster(m.kind).has(nethack_content::MonFlag::Animal);
+        let charms = matches!(a.ad, DamageType::Seduce | DamageType::StealItem) && !animal;
+        if !rider && !charms {
             self.msg(format!("{name} {}", hit_verb(a.at)));
         }
+        match a.ad {
+            DamageType::Seduce | DamageType::StealItem => {
+                self.seduce_attack(id);
+                return;
+            }
+            DamageType::StealGold if !m.cancelled => {
+                let same = self.cat.monster(self.hero_species()).class == self.cat.monster(m.kind).class;
+                if !same {
+                    self.steal_gold(id);
+                }
+            }
+            _ => {}
+        }
         let resisted = |g: &Game, p: Property| g.hero_has(p);
+        let element = match a.ad {
+            DamageType::Fire => Some(crate::destroy::Element::Fire),
+            DamageType::Cold => Some(crate::destroy::Element::Cold),
+            DamageType::Elec => Some(crate::destroy::Element::Elec),
+            _ => None,
+        };
+        if let Some(el) = element.filter(|_| !m.cancelled) {
+            if m.mlevel > self.rng().rn2(20) {
+                self.destroy_items(None, el, dmg);
+                if self.is_over() {
+                    return;
+                }
+            }
+        }
         let mut permdmg = false;
         match a.ad {
             DamageType::StealAmulet => {

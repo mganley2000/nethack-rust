@@ -85,8 +85,13 @@ impl Game {
         }
         let name = self.mon_nam(id);
         let bare = self.w.hero.equipment.weapon.is_none() && self.w.hero.equipment.gloves.is_none();
+        self.exercise(nethack_content::Attribute::Str, true);
         let roll = self.rng().rnd(20);
-        if self.hero_to_hit(id) <= roll {
+        let to_hit = self.hero_to_hit(id);
+        if to_hit > roll {
+            self.exercise(nethack_content::Attribute::Dex, true);
+        }
+        if to_hit <= roll {
             self.msg(format!("You miss {name}."));
             self.event(GameEvent::Attack { attacker: Actor::Hero, defender: Actor::Monster(id), hit: false, damage: 0 });
             self.passive_defense(&def, m.mlevel, false, true, &name, bare);

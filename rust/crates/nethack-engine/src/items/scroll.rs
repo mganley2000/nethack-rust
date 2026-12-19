@@ -428,7 +428,7 @@ impl Game {
     }
 
     /// `recharge()` for wands and charged tools and rings.
-    fn recharge(&mut self, id: ObjectId, how: Buc) {
+    pub(crate) fn recharge(&mut self, id: ObjectId, how: Buc) {
         let Some(o) = self.obj(id).cloned() else { return };
         let def = self.cat.object(o.kind).clone();
         let name = self.your_obj(id);
@@ -525,6 +525,7 @@ impl Game {
 
     /// The last turn of studying (`learn()`).
     pub(crate) fn finish_study(&mut self, book: ObjectId) {
+        self.exercise(nethack_content::Attribute::Wis, true);
         let Some(kind) = self.otyp(book) else { return };
         let name = self.cat.object(kind).name.clone().unwrap_or_default();
         match self.w.hero.spells.iter().position(|s| s.book == kind) {

@@ -23,6 +23,15 @@ pub(crate) enum ExplSource {
     Monster,
 }
 
+fn element(blast: Blast) -> Option<crate::destroy::Element> {
+    match blast {
+        Blast::Fire => Some(crate::destroy::Element::Fire),
+        Blast::Cold => Some(crate::destroy::Element::Cold),
+        Blast::Lightning => Some(crate::destroy::Element::Elec),
+        _ => None,
+    }
+}
+
 impl Game {
     fn hero_resists_blast(&self, blast: Blast) -> bool {
         let p = match blast {
@@ -128,11 +137,18 @@ impl Game {
                 if seen {
                     self.msg(format!("{} is caught in the {what}!", capitalize(&name)));
                 }
+                let itemdmg = match element(blast) {
+                    Some(el) => self.destroy_items(Some(m), el, dam),
+                    None => 0,
+                };
                 if self.monster_resists_blast(m, blast) {
                     if by == Killer::Hero && self.mon(m).is_some_and(|mm| mm.peaceful && !mm.is_tame()) {
                         self.anger(m);
                     }
                     self.wake_monster(m);
+                    if itemdmg > 0 {
+                        self.damage_monster(m, itemdmg, by);
+                    }
                     continue;
                 }
                 let mut mdam = dam;
@@ -146,7 +162,7 @@ impl Game {
                 if (blast == Blast::Fire && def.resists(Resist::Cold)) || (blast == Blast::Cold && def.resists(Resist::Fire)) {
                     mdam *= 2;
                 }
-                self.damage_monster(m, mdam, by);
+                self.damage_monster(m, mdam + itemdmg, by);
             }
         }
 
@@ -165,6 +181,12 @@ impl Game {
             };
             if let Some(bit) = bit {
                 self.monsters_see_resist(bit, !harmed);
+            }
+            if let Some(el) = element(blast) {
+                self.destroy_items(None, el, dam);
+                if self.is_over() {
+                    return;
+                }
             }
             if harmed {
                 let mut damu = dam;

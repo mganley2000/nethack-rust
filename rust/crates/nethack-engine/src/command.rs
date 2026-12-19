@@ -31,6 +31,9 @@ pub enum Command {
     Remove(Option<ObjectId>),
     Eat(Option<ObjectId>),
     Quaff(Option<ObjectId>),
+    /// `#dip`: dip `item` into the potion `into`, or into a fountain or
+    /// pool here when the engine asks and is told yes.
+    Dip { item: Option<ObjectId>, into: Option<ObjectId> },
     /// `target`/`text` are asked for by scrolls that need them (identify, genocide).
     Read { item: Option<ObjectId>, target: Option<ObjectId>, text: Option<String> },
     /// `text` answers a wand of wishing.
@@ -111,6 +114,8 @@ impl Command {
             Remove(None) => Remove(Some(item(&c)?)),
             Eat(None) => Eat(Some(item(&c)?)),
             Quaff(None) => Quaff(Some(item(&c)?)),
+            Dip { item: None, into } => Dip { item: Some(item(&c)?), into },
+            Dip { item: Some(i), into: None } => Dip { item: Some(i), into: Some(item(&c)?) },
             Offer(None) => Offer(Some(item(&c)?)),
             Engrave { with: None, text: t } => match c {
                 Choice::Index(n) => Engrave { with: Some(char::from_u32(n as u32)?), text: t },

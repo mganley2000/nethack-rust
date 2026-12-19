@@ -141,7 +141,11 @@ impl Game {
         if def.id == "BOULDER" {
             return 20;
         }
-        let mut range = self.str_score() / 2 - self.obj_weight(obj) / 40;
+        let per = if def.id == "HEAVY_IRON_BALL" { 100 } else { 40 };
+        let mut range = self.str_score() / 2 - self.obj_weight(obj) / per;
+        if self.is_attached_ball(obj) {
+            range = if self.w.hero.held_by.is_some() { 1 } else { range.min(5) };
+        }
         if def.is_ammo() {
             if launched {
                 if self.w.hero.equipment.weapon.is_some_and(|w| self.is_kind(w, "CROSSBOW")) {
@@ -157,6 +161,7 @@ impl Game {
     }
 
     fn fly(&mut self, obj: ObjectId, dir: Dir, launched: bool) {
+        let ball = self.is_attached_ball(obj);
         let range = self.throw_range(obj, launched);
         let from = self.w.hero.pos;
         let mut land = from;
@@ -174,6 +179,9 @@ impl Game {
                 }
                 if self.obj(obj).is_some() {
                     self.place_here(obj, land);
+                    if ball {
+                        self.drop_ball(land, dir);
+                    }
                 }
                 return;
             }
@@ -185,6 +193,9 @@ impl Game {
             return;
         }
         self.place_here(obj, land);
+        if ball {
+            self.drop_ball(land, dir);
+        }
     }
 
     /// `thitmonst()`. Returns false if the object was used up.
@@ -268,6 +279,7 @@ impl Game {
         let poison = self.is_poisoned(obj).then(|| self.hero_weapon_poison(obj, id, &mut dmg));
         self.msg(format!("The {what} hits {name}{}", if dmg > 6 { "!" } else { "." }));
         let dead = self.damage_monster(id, dmg.max(1), Killer::Hero);
+        self.exercise(Attribute::Dex, true);
         if let Some(p) = poison {
             let p = if dead { super::poison::WeaponPoison { wore_off: p.wore_off, ..Default::default() } } else { p };
             self.weapon_poison_messages(p, obj, id);

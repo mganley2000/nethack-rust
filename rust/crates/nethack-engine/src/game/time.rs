@@ -30,6 +30,7 @@ impl Game {
                     if self.w.helpless == 0 {
                         let m = self.w.helpless_end_message.take().unwrap_or_else(|| "You can move again.".into());
                         self.msg(m);
+                        self.finish_armor_theft();
                     }
                     continue;
                 }
@@ -165,9 +166,9 @@ impl Game {
         if self.w.hero.prayer_timeout > 0 {
             self.w.hero.prayer_timeout -= 1;
         }
-        if self.w.turn % 300 == 0 && self.w.hero.luck != 0 && !self.carrying_luckstone() {
-            self.w.hero.luck -= self.w.hero.luck.signum();
-        }
+        self.luck_tick();
+        self.burn_tick();
+        self.exercise_check();
         for i in 0..self.w.hero.spells.len() {
             if self.w.hero.spells[i].retention > 0 {
                 self.w.hero.spells[i].retention -= 1;

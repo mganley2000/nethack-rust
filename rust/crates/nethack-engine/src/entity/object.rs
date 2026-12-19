@@ -79,6 +79,13 @@ pub struct Object {
     /// Coated with poison (`opoisoned`); only poisonable weapons use it.
     #[serde(default)]
     pub poisoned: bool,
+    /// Turns of light left in a lamp, candle, candelabrum, or potion of
+    /// oil (vanilla keeps this in `age`).
+    #[serde(default)]
+    pub fuel: i32,
+    /// A watered-down potion (`odiluted`).
+    #[serde(default)]
+    pub diluted: bool,
 }
 
 impl Object {
@@ -108,6 +115,8 @@ impl Object {
             no_charge: false,
             weight_bonus: 0,
             poisoned: false,
+            fuel: 0,
+            diluted: false,
         }
     }
 

@@ -555,13 +555,22 @@ impl Builder<'_> {
         o.known = r.flag("known");
         o.buc_known = r.flag("bknown");
         o.desc_known = r.flag("dknown");
-        o.eroded = r.n("oeroded").max(r.n("oeroded2")).clamp(0, 3) as u8;
+        if def.class == nethack_content::ObjectClass::Potion {
+            o.eroded = r.n("oeroded").clamp(0, 3) as u8;
+            o.diluted = r.flag("oeroded2");
+        } else {
+            o.eroded = r.n("oeroded").max(r.n("oeroded2")).clamp(0, 3) as u8;
+        }
+        o.poisoned = r.flag("otrapped") && def.is_poisonable();
+        if matches!(def.id.as_str(), "OIL_LAMP" | "BRASS_LANTERN" | "WAX_CANDLE" | "TALLOW_CANDLE" | "CANDELABRUM_OF_INVOCATION" | "POT_OIL") {
+            o.fuel = r.n("age").clamp(0, i32::MAX as i64) as i32;
+        }
         o.erode_proof = r.flag("oerodeproof");
         let corpsenm = r.n("corpsenm");
         if matches!(def.id.as_str(), "CORPSE" | "STATUE" | "FIGURINE" | "EGG" | "TIN") && corpsenm >= 0 && (corpsenm as usize) < self.cat.monsters.len() {
             o.corpse_of = Some(MonsterKind(corpsenm as u16));
         }
-        o.age = r.n("age").max(0) as u64;
+        o.age = if o.fuel > 0 { 0 } else { r.n("age").max(0) as u64 };
         o.name = v.name.clone().filter(|n| !n.is_empty());
         let art = r.text("oartifact").bytes().next().unwrap_or(0) as i64;
         if art > 0 && (art as usize) <= self.cat.artifacts.len() {
@@ -810,6 +819,8 @@ impl Builder<'_> {
         h.pos = hero_pos;
         h.attrs = attrs("acurr");
         h.attr_max = attrs("amax");
+        let aexe = nums(u.rec("aexe").list("a"));
+        h.exercise = std::array::from_fn(|i| aexe.get(i).copied().unwrap_or(0) as i32);
         h.hp = u.n("uhp") as i32;
         h.hpmax = u.n("uhpmax") as i32;
         h.pw = u.n("uen") as i32;
@@ -883,6 +894,7 @@ impl Builder<'_> {
         f.demigod = ev.flag("udemigod");
         f.invoked = ev.flag("invoked");
         f.mystery_force = s.context.n("mysteryforce") as i32;
+        f.next_attrib_check = s.context.n("next_attrib_check").max(0) as u64;
         f.vault_turns = u.n("uinvault").max(0) as u32;
 
         self.w.turn = s.moves.max(1) as u64;

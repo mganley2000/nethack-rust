@@ -229,6 +229,9 @@ impl Game {
         }
         if !self.invocation_pos(self.w.hero.pos) {
             self.msg(format!("The {s} are being rapidly consumed!"));
+            if let Some(x) = self.obj_mut(c) {
+                x.fuel = (x.fuel + 1) / 2;
+            }
         } else if o.spe == 7 {
             if self.blind() {
                 self.msg(format!("{} radiates a strange warmth!", capitalize(&self.the_obj(c))));
@@ -279,7 +282,11 @@ impl Game {
         } else if !lit && was_lit {
             self.msg(if n > 1 { "They go out." } else { "It goes out." });
         }
+        let candle_fuel = self.obj(candle).map_or(0, |o| o.fuel);
         if let Some(x) = self.obj_mut(c) {
+            if x.spe == 0 || x.fuel > candle_fuel {
+                x.fuel = candle_fuel;
+            }
             x.spe += n;
         }
         if n >= qty {

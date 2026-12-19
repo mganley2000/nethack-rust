@@ -132,6 +132,8 @@ impl Game {
             && x.eroded == y.eroded
             && x.erode_proof == y.erode_proof
             && x.poisoned == y.poisoned
+            && x.diluted == y.diluted
+            && x.fuel / 25 == y.fuel / 25
             && x.corpse_of == y.corpse_of
             && x.name == y.name
             && x.unpaid == y.unpaid

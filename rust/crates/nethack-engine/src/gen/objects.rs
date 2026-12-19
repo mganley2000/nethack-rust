@@ -90,6 +90,13 @@ impl Game {
         if def.id == "AMULET_OF_YENDOR" {
             self.w.flags.made_amulet = true;
         }
+        let fuel = match def.id.as_str() {
+            "WAX_CANDLE" | "TALLOW_CANDLE" => 20 * def.cost,
+            "OIL_LAMP" | "BRASS_LANTERN" => self.rng().rn1(500, 1000),
+            "POT_OIL" => crate::light::MAX_OIL_IN_FLASK,
+            _ => 0,
+        };
+        self.obj_mut(id).expect("obj").fuel = fuel;
         if !init {
             return id;
         }

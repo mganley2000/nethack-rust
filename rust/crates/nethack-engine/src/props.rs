@@ -105,24 +105,58 @@ impl Game {
     }
 
     pub(crate) fn carrying_luckstone(&self) -> bool {
-        self.w.hero.inventory.iter().any(|o| {
-            self.is_kind(*o, "LUCKSTONE")
-                || self.obj(*o).and_then(|o| o.artifact).is_some_and(|a| self.cat.artifact(a).has(ArtifactFlag::Luck))
-        })
+        self.w.hero.inventory.iter().any(|o| self.is_kind(*o, "LUCKSTONE"))
     }
 
-    /// Luck including the luckstone bonus (`Luck`).
+    /// `stone_luck()`: the sign of blessed minus cursed luck-conferring
+    /// items (luckstones and luck artifacts), counting uncursed ones as
+    /// blessed if `with_uncursed`.
+    pub(crate) fn stone_luck(&self, with_uncursed: bool) -> i32 {
+        let mut n = 0;
+        for &o in &self.w.hero.inventory {
+            let Some(x) = self.obj(o) else { continue };
+            let confers = self.is_kind(o, "LUCKSTONE") || x.artifact.is_some_and(|a| self.cat.artifact(a).has(ArtifactFlag::Luck));
+            if !confers {
+                continue;
+            }
+            n += match x.buc {
+                crate::entity::Buc::Cursed => -x.quantity,
+                crate::entity::Buc::Blessed => x.quantity,
+                crate::entity::Buc::Uncursed if with_uncursed => x.quantity,
+                crate::entity::Buc::Uncursed => 0,
+            };
+        }
+        n.signum()
+    }
+
+    /// Luck including the luckstone bonus (`Luck`, `set_moreluck()`).
     pub(crate) fn luck(&self) -> i32 {
-        let bonus = self
-            .w
-            .hero
-            .inventory
-            .iter()
-            .filter(|o| self.is_kind(**o, "LUCKSTONE"))
-            .filter_map(|o| self.obj(*o))
-            .map(|o| o.buc.sign() * 3)
-            .sum::<i32>();
-        (self.w.hero.luck + bonus).clamp(-13, 13)
+        let bon = self.stone_luck(true);
+        let more = if bon == 0 && !self.carrying_luckstone() {
+            0
+        } else if bon >= 0 {
+            3
+        } else {
+            -3
+        };
+        (self.w.hero.luck + more).clamp(-13, 13)
+    }
+
+    /// `nh_timeout()`'s luck: drifts back toward zero every 600 turns (300
+    /// with the Amulet or an angry god) unless a luckstone holds it.
+    pub(crate) fn luck_tick(&mut self) {
+        let period = if self.hero_has_amulet() || self.w.hero.god_anger > 0 { 300 } else { 600 };
+        let luck = self.w.hero.luck;
+        if luck == 0 || self.w.turn % period != 0 {
+            return;
+        }
+        let time_luck = self.stone_luck(false);
+        let nostone = !self.carrying_luckstone() && self.stone_luck(true) == 0;
+        if luck > 0 && (nostone || time_luck < 0) {
+            self.w.hero.luck -= 1;
+        } else if luck < 0 && (nostone || time_luck > 0) {
+            self.w.hero.luck += 1;
+        }
     }
 
     pub(crate) fn hero_ac(&self) -> i32 {

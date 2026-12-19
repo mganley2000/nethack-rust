@@ -8,7 +8,7 @@ use crate::entity::ObjLoc;
 use crate::game::Game;
 use crate::geom::Pos;
 use crate::ids::ObjectId;
-use crate::world::{DoorState, Terrain};
+use crate::world::{DoorState, Terrain, TrapKind};
 
 /// `WT_IRON_BALL_INCR`.
 const BALL_WEIGHT_INCR: i32 = 160;
@@ -137,6 +137,73 @@ impl Game {
         self.place_object(p.ball, key, chain);
         self.place_object(p.chain, key, new_chain);
         Some(true)
+    }
+
+    /// The ball the hero is chained to.
+    pub(crate) fn is_attached_ball(&self, o: ObjectId) -> bool {
+        self.punished().is_some_and(|p| p.ball == o)
+    }
+
+    /// `drop_ball()`: a thrown ball landed at `at`, flying along `dir`.
+    /// The chain pulls the hero out of any trap and up behind it, or into
+    /// the water or pit it fell into.
+    pub(crate) fn drop_ball(&mut self, at: Pos, dir: crate::geom::Dir) {
+        let Some(p) = self.punished() else { return };
+        let hero = self.w.hero.pos;
+        if at == hero {
+            return;
+        }
+        if let Some((kind, _)) = self.w.hero.trapped {
+            let pull = "The ball pulls you out of the";
+            match kind {
+                TrapKind::Pit | TrapKind::SpikedPit => self.msg(format!("{pull} pit!")),
+                TrapKind::Web => {
+                    self.msg(format!("{pull} web!"));
+                    self.msg("The web is destroyed!");
+                    self.lvl_mut().remove_trap(hero);
+                }
+                TrapKind::BearTrap => {
+                    self.msg(format!("{pull} bear trap!"));
+                    let side = if self.rng().rn2(3) != 0 { "left" } else { "right" };
+                    let t = self.rng().rn1(1000, 500);
+                    self.w.hero.props.add_timeout(nethack_content::Property::WoundedLegs, t);
+                    self.msg(format!("Your {side} leg is severely damaged."));
+                    let d = if self.hero_has(nethack_content::Property::HalfPhdam) { 1 } else { 2 };
+                    self.hurt_hero(d, "leg damage from being pulled out of a bear trap");
+                }
+                _ => {}
+            }
+            self.w.hero.trapped = None;
+            if self.is_over() {
+                return;
+            }
+        }
+        let (dx, dy) = dir.delta();
+        let sink = !self.levitating()
+            && self.monster_at(at).is_none()
+            && (matches!(self.lvl().terrain(at), Terrain::Pool | Terrain::Moat | Terrain::Water)
+                || self.lvl().trap_at(at).is_some_and(|t| t.kind.is_pit() || t.kind.is_hole()));
+        let behind = at.offset(-dx, -dy);
+        let to = if sink {
+            at
+        } else if self.lvl().terrain(behind).is_walkable() && self.monster_at(behind).is_none() {
+            behind
+        } else {
+            hero
+        };
+        let key = self.here();
+        if to != hero {
+            self.w.hero.pos = to;
+            self.event(crate::event::GameEvent::HeroMoved { from: hero, to });
+        }
+        self.place_object(p.chain, key, to);
+        self.update_vision();
+        if to != hero {
+            self.after_hero_moved(hero, to);
+            if !self.is_over() {
+                self.hero_in_liquid();
+            }
+        }
     }
 
     /// After teleporting or changing level, the ball and chain come along

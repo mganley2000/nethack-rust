@@ -452,6 +452,7 @@ impl Game {
     }
 
     fn consume_sacrifice(&mut self, corpse: ObjectId, coaligned: bool) {
+        self.exercise(Attribute::Wis, true);
         let name = self.xname(corpse);
         self.msg(if coaligned {
             format!("The {name} is consumed in a flash of fire!")
