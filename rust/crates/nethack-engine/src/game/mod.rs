@@ -3,6 +3,7 @@
 
 mod access;
 mod create;
+mod end;
 mod time;
 
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ use crate::rng::Rng;
 use crate::view::PlayerView;
 use crate::world::{Dungeon, Level};
 
-pub use create::{GameError, NewGame};
+pub use create::{default_data_dir, GameError, NewGame};
 
 /// `NORMAL_SPEED`: movement points per action.
 pub const NORMAL_SPEED: i32 = 12;
@@ -82,6 +83,8 @@ pub enum Confirm {
     SellItem,
     EatCorpseOnFloor,
     LeaveShop,
+    /// Climbing the up stairs on level 1 ends the game.
+    LeaveDungeon,
 }
 
 /// A multi-turn action in progress (`occupation`).

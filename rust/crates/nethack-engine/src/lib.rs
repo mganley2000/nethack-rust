@@ -6,6 +6,8 @@
 //! [`Command::Choose`] or [`Command::Cancel`]. The engine never reads input
 //! or renders anything itself.
 
+mod action;
+mod combat;
 pub mod command;
 pub mod entity;
 pub mod event;
@@ -15,15 +17,23 @@ pub mod geom;
 pub mod hero;
 pub mod identify;
 pub mod ids;
+mod items;
 pub mod lua;
+mod magic;
 pub mod mapgen;
+mod monmove;
 pub mod naming;
 pub mod props;
 pub mod rng;
 pub mod save;
+mod shop;
+mod timeout;
 pub mod view;
 pub mod vision;
 pub mod world;
+
+#[cfg(test)]
+mod tests;
 
 pub use command::{Choice, Command, CommandError, EndKind, Ending, ItemOption, MenuOption, Prompt, PromptKind, TurnState};
 pub use event::{Actor, GameEvent, RayKind};

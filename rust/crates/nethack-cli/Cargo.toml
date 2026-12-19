@@ -1,6 +1,16 @@
 [package]
 name = "nethack-cli"
-version = "0.1.0"
-edition = "2024"
+description = "Reference terminal client: draws PlayerView and sends commands to nethack-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "nethack"
+path = "src/main.rs"
 
 [dependencies]
+nethack-engine.workspace = true
+nethack-content.workspace = true
+crossterm.workspace = true

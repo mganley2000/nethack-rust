@@ -237,12 +237,12 @@ impl Game {
 
     /// Consume one of a stack (`useup()`), charging the shop if unpaid.
     pub(crate) fn use_up(&mut self, id: ObjectId) {
-        let Some(o) = self.obj(id) else { return };
-        if o.unpaid {
+        let Some((unpaid, quantity)) = self.obj(id).map(|o| (o.unpaid, o.quantity)) else { return };
+        if unpaid {
             let price = self.unit_price(id);
             self.add_shop_debit(price);
         }
-        if o.quantity > 1 {
+        if quantity > 1 {
             if let Some(o) = self.obj_mut(id) {
                 o.quantity -= 1;
             }

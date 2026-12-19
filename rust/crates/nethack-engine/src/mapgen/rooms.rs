@@ -131,7 +131,7 @@ pub fn create_room(level: &mut Level, rng: &mut Rng, spec: &RoomSpec, depth: i32
 
 /// `makerooms()`: random rooms until the map is reasonably full.
 pub fn make_rooms(level: &mut Level, rng: &mut Rng, depth: i32) {
-    let target = rng.rn1(5, 6);
+    let target = rng.rn1(5, 6) as usize;
     let mut failures = 0;
     while level.rooms.len() < target && failures < 60 {
         let spec = RoomSpec { absolute: true, ..Default::default() };
@@ -411,7 +411,8 @@ pub fn room_floor_spot(level: &Level, rng: &mut Rng, room: usize) -> Option<Pos>
             return Some(p);
         }
     }
-    r.cells().find(|p| level.terrain(*p) == Terrain::Room)
+    let fallback = r.cells().find(|p| level.terrain(*p) == Terrain::Room);
+    fallback
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Game, GameFlags, TurnOutcome, World, NORMAL_SPEED};
 use crate::command::TurnState;
-use crate::entity::{Buc, Object};
+use crate::entity::Buc;
 use crate::geom::Grid;
 use crate::hero::{Alignment, Equipment, Gender, Hero, KnownSpell, Properties, QuestStatus};
 use crate::identify::Discoveries;
