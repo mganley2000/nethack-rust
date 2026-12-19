@@ -564,7 +564,7 @@ impl Game {
     }
 
     /// `make_happy_shk()`: pacified; the Kops go home.
-    fn make_happy_shk(&mut self, k: MonsterId) {
+    pub(crate) fn make_happy_shk(&mut self, k: MonsterId) {
         let was_mad = self.keeper_state(k).is_some_and(|s| s.angry);
         if let Some(m) = self.mon_mut(k) {
             m.peaceful = true;

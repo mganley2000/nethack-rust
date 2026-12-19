@@ -311,6 +311,7 @@ fn prayer_in_trouble_is_answered() {
     let mut g = arena("Valkyrie", ROOM);
     g.w.hero.hp = 1;
     g.w.hero.prayer_timeout = 0;
+    g.w.hero.alignment_record = 10;
     let out = submit(&mut g, Command::Pray);
     assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "Are you sure you want to pray?"));
     let out = choose(&mut g, Choice::Yes).unwrap();

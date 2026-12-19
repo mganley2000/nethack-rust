@@ -90,6 +90,24 @@ pub struct GameFlags {
     /// Which ant species fill ant holes, fixed per game (`ubirthday % 3`).
     #[serde(default)]
     pub ant_index: u8,
+    /// The five notes that work the castle drawbridge (`svt.tune`).
+    #[serde(default)]
+    pub tune: String,
+    /// `u.uevent.uheard_tune`: 1 told to play it, 2 knows it, 3 bridge gone.
+    #[serde(default)]
+    pub heard_tune: u8,
+    /// `u.uevent.uopened_dbridge`.
+    #[serde(default)]
+    pub opened_drawbridge: bool,
+    /// The last notes improvised (`context.jingle`).
+    #[serde(default)]
+    pub jingle: String,
+    /// Wizard mode: a themed room and fill to favor (`THEMERM`,
+    /// `THEMERMFILL`).
+    #[serde(default)]
+    pub theme_room: Option<String>,
+    #[serde(default)]
+    pub theme_fill: Option<String>,
 }
 
 /// An action paused on a prompt.

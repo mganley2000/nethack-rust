@@ -196,7 +196,12 @@ impl Game {
         }
         if pat_on_head {
             let boons = (self.luck() + 6) >> 1;
-            match self.rng().rn2(boons) {
+            let roll = self.rng().rn2(boons);
+            if roll == 3 && self.castle_tune_hint(&god) {
+                self.w.hero.prayer_timeout = self.w.rng.rnz(350, self.w.hero.xlevel);
+                return;
+            }
+            match roll {
                 1 => {
                     if let Some(w) = self.w.hero.equipment.weapon {
                         let name = self.your_obj(w);
@@ -208,7 +213,7 @@ impl Game {
                         self.msg(format!("{} softly glows amber.", crate::naming::capitalize(&name)));
                     }
                 }
-                2 => {
+                2 | 3 => {
                     self.msg("You are surrounded by a golden glow.");
                     let h = &mut self.w.hero;
                     h.hpmax += 5;
@@ -218,11 +223,31 @@ impl Game {
                         h.nutrition = 900;
                     }
                 }
-                n if n >= 3 => self.msg("You feel a feeling of hopefulness."),
+                n if n >= 4 => self.msg("You feel a feeling of hopefulness."),
                 _ => {}
             }
         }
         self.w.hero.prayer_timeout = self.w.rng.rnz(350, self.w.hero.xlevel);
+    }
+
+    /// `pleased()` case 3: two hints toward the castle drawbridge tune,
+    /// until it is opened or the hero has gone past the Valley.
+    fn castle_tune_hint(&mut self, god: &str) -> bool {
+        let below = self.w.levels.iter().any(|l| l.visited && self.w.dungeon.info(l.key.dungeon).is_some_and(|d| d.hellish));
+        if self.w.flags.opened_drawbridge || below || self.w.flags.heard_tune >= 2 {
+            return false;
+        }
+        if self.w.flags.heard_tune < 1 {
+            self.msg(format!("The voice of {god} booms out:"));
+            let who = if self.w.hero.polymorph.is_none() && self.cat.races[self.w.hero.race].noun == "human" { "mortal" } else { "creature" };
+            self.msg(format!("\"Hark, {who}!\""));
+            self.msg("\"To enter the castle, thou must play the right tune!\"");
+        } else {
+            self.msg("You hear a divine music...");
+            self.msg(format!("It sounds like:  \"{}\".", self.w.flags.tune));
+        }
+        self.w.flags.heard_tune += 1;
+        true
     }
 
     fn fix_major_troubles(&mut self) {

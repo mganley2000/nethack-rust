@@ -224,8 +224,11 @@ impl Game {
             }
             TrapKind::Teleport => {
                 let once = self.lvl().trap_at(self.w.hero.pos).is_some_and(|t| t.once);
+                let dest = self.lvl().trap_at(self.w.hero.pos).and_then(|t| t.dest);
                 if self.hero_has(Property::Antimagic) {
                     self.msg("You feel a wrenching sensation.");
+                } else if let Some(to) = dest.filter(|_| !self.teleport_blocked()) {
+                    self.teleport_hero_fixed(to);
                 } else if once {
                     let here = self.w.hero.pos;
                     self.lvl_mut().traps.retain(|t| t.pos != here);

@@ -96,6 +96,7 @@ impl TrapKind {
             "teleport" | "teleportation" => Some(TrapKind::Teleport),
             "level teleport" => Some(TrapKind::LevelTeleport),
             "anti magic" => Some(TrapKind::AntiMagic),
+            "sleep gas" => Some(TrapKind::SleepingGas),
             "board" => Some(TrapKind::SqueakyBoard),
             "falling rock" => Some(TrapKind::FallingRock),
             _ => None,
@@ -122,11 +123,14 @@ pub struct Trap {
     /// Works one time (`once`); a niche's teleporter leads into the vault.
     #[serde(default)]
     pub once: bool,
+    /// A teleportation trap that always leads here (`teledest`).
+    #[serde(default)]
+    pub dest: Option<Pos>,
 }
 
 impl Trap {
     pub fn new(kind: TrapKind, pos: Pos) -> Trap {
         let seen = matches!(kind, TrapKind::Hole | TrapKind::MagicPortal | TrapKind::VibratingSquare);
-        Trap { kind, pos, seen, ammo: 50, once: false }
+        Trap { kind, pos, seen, ammo: 50, once: false, dest: None }
     }
 }

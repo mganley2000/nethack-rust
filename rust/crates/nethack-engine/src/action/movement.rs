@@ -92,7 +92,7 @@ impl Game {
         let lvl = self.lvl();
         let t = lvl.terrain(to);
         let phasing = self.hero_has(nethack_content::Property::PassesWalls);
-        if t.is_solid() && (!phasing || lvl.cells.get(to).is_some_and(|c| c.nondiggable)) {
+        if t.is_solid() && (!phasing || lvl.cells.get(to).is_some_and(|c| c.nondiggable || c.nopasswall)) {
             return Err(Act::Free);
         }
         if let Terrain::Door(state) = t {
@@ -298,6 +298,10 @@ impl Game {
     /// `doopen()` toward `dir`.
     pub(super) fn open_door(&mut self, dir: Dir) -> Act {
         let p = self.w.hero.pos.step(dir);
+        if self.lvl().terrain(p) == Terrain::DrawbridgeWall {
+            self.msg("There is no obvious way to open the drawbridge.");
+            return Act::Free;
+        }
         let Terrain::Door(state) = self.lvl().terrain(p) else {
             self.msg("You see no door there.");
             return Act::Free;
@@ -325,6 +329,10 @@ impl Game {
     /// `doclose()` toward `dir`.
     pub(super) fn close_door(&mut self, dir: Dir) -> Act {
         let p = self.w.hero.pos.step(dir);
+        if self.lvl().drawbridge_at(p).is_some_and(|d| self.lvl().terrain(d.span) == Terrain::Drawbridge) {
+            self.msg("There is no obvious way to close the drawbridge.");
+            return Act::Free;
+        }
         let Terrain::Door(state) = self.lvl().terrain(p) else {
             self.msg("You see no door there.");
             return Act::Free;
@@ -435,11 +443,16 @@ impl Game {
                     None => self.arrival_pos(dest, !up),
                 }
             }
-            Arrival::Portal { from } => match self.level(dest).and_then(|l| l.branch).filter(|(_, k)| *k == from) {
-                Some((p, _)) => p,
-                None => self.random_arrival(dest),
-            },
-            Arrival::Random => self.random_arrival(dest),
+            Arrival::Portal { from } => {
+                let back = self.level(dest).and_then(|l| {
+                    l.branch.filter(|(_, k)| *k == from).map(|(p, _)| p).or_else(|| l.portals.iter().find(|(_, k)| *k == from).map(|(p, _)| *p))
+                });
+                match back {
+                    Some(p) => p,
+                    None => self.random_arrival_from(dest, from),
+                }
+            }
+            Arrival::Random => self.random_arrival_from(dest, from),
         };
         self.w.hero.level = dest;
         self.w.hero.pos = pos;

@@ -12,7 +12,7 @@ use crate::game::{Act, Game};
 use crate::geom::{Aim, Dir, Pos};
 use crate::ids::{MonsterId, ObjectId};
 use crate::naming::capitalize;
-use crate::world::{DoorState, Terrain};
+use crate::world::{DoorState, Drawbridge, Terrain};
 
 /// Who is behind a beam: wands hit as hard as a level-6 caster; spells
 /// scale with the hero's level.
@@ -215,6 +215,13 @@ impl Game {
             if !p.is_ok() {
                 break;
             }
+            if let Some(d) = self.lvl().drawbridge_at(p) {
+                let portcullis = self.lvl().terrain(p) == Terrain::DrawbridgeWall;
+                obvious |= self.beam_hits_drawbridge(effect, d, p);
+                if portcullis {
+                    break;
+                }
+            }
             if let Some(m) = self.monster_at(p) {
                 obvious |= self.beam_hits_monster(effect, m, source);
                 break;
@@ -233,6 +240,29 @@ impl Game {
             }
         }
         obvious
+    }
+
+    /// `bhit()` reaching a drawbridge: opening lowers it when the beam
+    /// meets the raised bridge, locking raises it, and force knocks it
+    /// down unless the beam is only over the moat.
+    fn beam_hits_drawbridge(&mut self, effect: &str, d: Drawbridge, p: Pos) -> bool {
+        let seen = self.can_see(d.span) || self.can_see(d.wall);
+        let lowered = self.lvl().terrain(d.span) == Terrain::Drawbridge;
+        match effect {
+            "OPENING" if p == d.wall && !lowered => {
+                self.open_drawbridge(d);
+                seen
+            }
+            "LOCKING" if lowered => {
+                self.close_drawbridge(d);
+                seen
+            }
+            "STRIKING" if lowered || p == d.wall => {
+                self.destroy_drawbridge(d);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// `doorlock()` for opening, locking, and striking beams.

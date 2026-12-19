@@ -118,7 +118,7 @@ impl Game {
             }
             let ri = self.rng().rn2(n as i32) as usize;
             let room = self.lvl().rooms[ri].clone();
-            if room.kind != RoomKind::Ordinary || (room.doors.len() == 1 && self.rng().rn2(5) != 0) {
+            if room.kind != RoomKind::Ordinary || room.themed || room.parent.is_some() || (room.doors.len() == 1 && self.rng().rn2(5) != 0) {
                 continue;
             }
             let dy = if self.rng().rn2(2) != 0 { 1 } else { -1 };

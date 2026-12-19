@@ -89,7 +89,7 @@ impl Game {
             return false;
         }
         let from = self.w.hero.pos;
-        let to = self.random_arrival(self.here());
+        let to = self.teleport_spot(from, |l, p| l.is_empty_floor(p) && l.trap_at(p).is_none()).unwrap_or(from);
         self.w.hero.pos = to;
         self.ball_follows();
         self.w.hero.trapped = None;
@@ -97,6 +97,23 @@ impl Game {
         self.hero_crossed(from, to);
         self.update_vision();
         true
+    }
+
+    /// `teleds()` to a trap's fixed destination; a monster there moves aside.
+    pub(crate) fn teleport_hero_fixed(&mut self, to: Pos) {
+        if let Some(m) = self.monster_at(to) {
+            match self.free_spot_near(to) {
+                Some(p) => self.move_monster(m, p),
+                None => return,
+            }
+        }
+        let from = self.w.hero.pos;
+        self.w.hero.pos = to;
+        self.ball_follows();
+        self.w.hero.trapped = None;
+        self.event(GameEvent::HeroMoved { from, to });
+        self.hero_crossed(from, to);
+        self.update_vision();
     }
 
     /// `level_tele()` without control: a random level near this one.
@@ -215,11 +232,9 @@ impl Game {
 
     /// `rloc()`: move a monster to a random free spot on its level.
     pub(crate) fn teleport_monster(&mut self, id: MonsterId) {
-        let level = self.lvl().clone();
         let hero = self.w.hero.pos;
-        let mut rng = self.w.rng.clone();
-        let spot = level.random_pos(&mut rng, |p| level.is_empty_floor(p) && p != hero);
-        self.w.rng = rng;
+        let from = self.mon(id).map_or(hero, |m| m.pos);
+        let spot = self.teleport_spot(from, |l, p| l.is_empty_floor(p) && p != hero);
         if let Some(p) = spot {
             let from = self.mon(id).map_or(p, |m| m.pos);
             self.move_monster(id, p);

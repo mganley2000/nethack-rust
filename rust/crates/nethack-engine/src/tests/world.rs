@@ -37,7 +37,7 @@ fn add_room(g: &mut Game, (lx, ly): (i32, i32), (hx, hy): (i32, i32), doors: Vec
     let (a, b) = (at(lx, ly), at(hx, hy));
     let lvl = g.lvl_mut();
     let idx = lvl.rooms.len();
-    lvl.rooms.push(Room { lx: a.x, ly: a.y, hx: b.x, hy: b.y, lit: true, kind: RoomKind::Ordinary, doors, keeper: None });
+    lvl.rooms.push(Room { lx: a.x, ly: a.y, hx: b.x, hy: b.y, lit: true, kind: RoomKind::Ordinary, doors, ..Default::default() });
     for y in a.y..=b.y {
         for x in a.x..=b.x {
             if let Some(c) = lvl.cells.get_mut(Pos::new(x, y)) {
@@ -118,6 +118,9 @@ fn elbereth_scares_but_fighting_smudges_it() {
     assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.kind == PromptKind::Text), "{:?}", out.state);
     assert!(said(&out, "You write in the dust with your fingertip."), "{:?}", messages(&out));
     choose(&mut g, Choice::Text("Elbereth".into())).unwrap();
+    let here = g.w.hero.pos;
+    // Dust garbles a letter in 25; settle the text so the scaring is what's tested.
+    g.lvl_mut().engravings.iter_mut().find(|e| e.pos == here).expect("engraved").text = "Elbereth".into();
     assert!(g.hero_on_elbereth());
     let east = g.hero().pos.step(Dir::E);
     let jackal = monster(&mut g, "JACKAL", east, false);

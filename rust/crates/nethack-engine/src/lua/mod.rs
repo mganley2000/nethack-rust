@@ -73,6 +73,7 @@ pub fn parse_dungeon_specs(source: &str) -> Result<Vec<DungeonSpec>, String> {
             flags: flags(&d),
             lvlfill: string(&d, "lvlfill"),
             protofile: string(&d, "protofile"),
+            themerooms: string(&d, "themerooms"),
             levels,
             branches,
         });

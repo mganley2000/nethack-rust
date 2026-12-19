@@ -62,7 +62,7 @@ pub fn carve_room(level: &mut Level, lx: i32, ly: i32, hx: i32, hy: i32, lit: bo
             cell.lit = lit;
         }
     }
-    level.rooms.push(Room { lx, ly, hx, hy, lit, kind, doors: Vec::new(), keeper: None });
+    level.rooms.push(Room { lx, ly, hx, hy, lit, kind, ..Default::default() });
     idx
 }
 
@@ -129,14 +129,294 @@ pub fn create_room(level: &mut Level, rng: &mut Rng, spec: &RoomSpec, depth: i32
     None
 }
 
-/// `makerooms()`: random rooms until the map is reasonably full.
+const XLIM: i32 = 4;
+const YLIM: i32 = 3;
+/// `MAXNROFROOMS`.
+pub const MAX_ROOMS: usize = 40;
+
+/// An inclusive rectangle of free map (`NhRect`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NhRect {
+    lx: i32,
+    ly: i32,
+    hx: i32,
+    hy: i32,
+}
+
+fn intersect(a: NhRect, b: NhRect) -> Option<NhRect> {
+    if b.lx > a.hx || b.ly > a.hy || b.hx < a.lx || b.hy < a.ly {
+        return None;
+    }
+    let r = NhRect { lx: a.lx.max(b.lx), ly: a.ly.max(b.ly), hx: a.hx.min(b.hx), hy: a.hy.min(b.hy) };
+    (r.lx <= r.hx && r.ly <= r.hy).then_some(r)
+}
+
+/// The free rectangles rooms are carved from (`src/rect.c`).
+#[derive(Debug, Clone)]
+pub struct Rects {
+    list: Vec<NhRect>,
+}
+
+impl Default for Rects {
+    fn default() -> Self {
+        Rects { list: vec![NhRect { lx: 0, ly: 0, hx: COLNO - 1, hy: ROWNO - 1 }] }
+    }
+}
+
+impl Rects {
+    /// `rnd_rect()` succeeds.
+    pub fn any_left(&self) -> bool {
+        !self.list.is_empty()
+    }
+
+    fn rnd(&self, rng: &mut Rng) -> Option<NhRect> {
+        (!self.list.is_empty()).then(|| self.list[rng.rn2(self.list.len() as i32) as usize])
+    }
+
+    /// `get_rect()`: a free rectangle containing `r`.
+    fn get(&self, r: NhRect) -> Option<NhRect> {
+        self.list.iter().copied().find(|q| r.lx >= q.lx && r.ly >= q.ly && r.hx <= q.hx && r.hy <= q.hy)
+    }
+
+    fn remove(&mut self, r: NhRect) {
+        if let Some(i) = self.list.iter().position(|q| *q == r) {
+            self.list.swap_remove(i);
+        }
+    }
+
+    fn add(&mut self, r: NhRect) {
+        if self.list.len() >= (COLNO * ROWNO / 30) as usize || self.get(r).is_some() {
+            return;
+        }
+        self.list.push(r);
+    }
+
+    /// `split_rects()`: take `r2` (inside `r1`) out of the free space.
+    fn split(&mut self, r1: NhRect, r2: NhRect) {
+        let old = r1;
+        self.remove(r1);
+        let mut i = self.list.len();
+        while i > 0 {
+            i -= 1;
+            if i >= self.list.len() {
+                continue;
+            }
+            if let Some(r) = intersect(self.list[i], r2) {
+                self.split(self.list[i], r);
+            }
+        }
+        if r2.ly - old.ly - 1 > (if old.hy < ROWNO - 1 { 2 * YLIM } else { YLIM + 1 }) + 4 {
+            self.add(NhRect { hy: r2.ly - 2, ..old });
+        }
+        if r2.lx - old.lx - 1 > (if old.hx < COLNO - 1 { 2 * XLIM } else { XLIM + 1 }) + 4 {
+            self.add(NhRect { hx: r2.lx - 2, ..old });
+        }
+        if old.hy - r2.hy - 1 > (if old.ly > 0 { 2 * YLIM } else { YLIM + 1 }) + 4 {
+            self.add(NhRect { ly: r2.hy + 2, ..old });
+        }
+        if old.hx - r2.hx - 1 > (if old.lx > 0 { 2 * XLIM } else { XLIM + 1 }) + 4 {
+            self.add(NhRect { lx: r2.hx + 2, ..old });
+        }
+    }
+}
+
+/// `check_room()`: is the area around a room still solid rock? Shrinks
+/// the room away from obstacles, except for themed rooms, which fail.
+fn check_room(level: &Level, rng: &mut Rng, lowx: &mut i32, ddx: &mut i32, lowy: &mut i32, ddy: &mut i32, vault: bool, themed: bool) -> bool {
+    let (s_lowx, s_ddx, s_lowy, s_ddy) = (*lowx, *ddx, *lowy, *ddy);
+    let mut hix = *lowx + *ddx;
+    let mut hiy = *lowy + *ddy;
+    let xlim = XLIM + i32::from(vault);
+    let ylim = YLIM + i32::from(vault);
+    *lowx = (*lowx).max(3);
+    *lowy = (*lowy).max(2);
+    hix = hix.min(COLNO - 3);
+    hiy = hiy.min(ROWNO - 3);
+    let shrunk = |lowx: i32, ddx: i32, lowy: i32, ddy: i32| themed && s_lowx != lowx && s_ddx != ddx && s_lowy != lowy && s_ddy != ddy;
+    'chk: loop {
+        if hix <= *lowx || hiy <= *lowy {
+            return false;
+        }
+        if shrunk(*lowx, *ddx, *lowy, *ddy) {
+            return false;
+        }
+        for x in *lowx - xlim..=hix + xlim {
+            if x <= 0 || x >= COLNO {
+                continue;
+            }
+            let y0 = (*lowy - ylim).max(0);
+            let ymax = (hiy + ylim).min(ROWNO - 1);
+            for y in y0..=ymax {
+                if level.terrain(Pos::new(x, y)) != Terrain::Stone {
+                    if rng.rn2(3) == 0 || themed {
+                        return false;
+                    }
+                    if x < *lowx {
+                        *lowx = x + xlim + 1;
+                    } else {
+                        hix = x - xlim - 1;
+                    }
+                    if y < *lowy {
+                        *lowy = y + ylim + 1;
+                    } else {
+                        hiy = y - ylim - 1;
+                    }
+                    continue 'chk;
+                }
+            }
+        }
+        break;
+    }
+    *ddx = hix - *lowx;
+    *ddy = hiy - *lowy;
+    !shrunk(*lowx, *ddx, *lowy, *ddy)
+}
+
+/// A `des.room` request in vanilla terms: -1 is random. `xalign` and
+/// `yalign` use `SPLEV_LEFT` (1) .. `SPLEV_RIGHT` (5).
+#[derive(Debug, Clone, Copy)]
+pub struct VRoom {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub xalign: i32,
+    pub yalign: i32,
+    pub lit: Option<bool>,
+    pub kind: RoomKind,
+}
+
+impl Default for VRoom {
+    fn default() -> Self {
+        VRoom { x: -1, y: -1, w: -1, h: -1, xalign: -1, yalign: -1, lit: None, kind: RoomKind::Ordinary }
+    }
+}
+
+/// `create_room()` (`sp_lev.c`), carving from the free rectangles.
+pub fn create_room_in(level: &mut Level, rng: &mut Rng, rects: &mut Rects, spec: &VRoom, depth: i32, themed: bool) -> Option<usize> {
+    let lit = spec.lit.unwrap_or_else(|| random_lit(rng, depth));
+    let top_rooms = level.rooms.iter().filter(|r| r.parent.is_none()).count() as i32;
+    let mut found = None;
+    for _ in 0..=100 {
+        let (mut xabs, mut yabs, wtmp, htmp, r1, r2);
+        if spec.x < 0 && spec.y < 0 && spec.w < 0 && spec.xalign < 0 && spec.yalign < 0 {
+            let Some(r) = rects.rnd(rng) else { return None };
+            let mut dx = 2 + rng.rn2(if r.hx - r.lx > 28 { 12 } else { 8 });
+            let mut dy = 2 + rng.rn2(4);
+            if dx * dy > 50 {
+                dy = 50 / dx;
+            }
+            let xborder = if r.lx > 0 && r.hx < COLNO - 1 { 2 * XLIM } else { XLIM + 1 };
+            let yborder = if r.ly > 0 && r.hy < ROWNO - 1 { 2 * YLIM } else { YLIM + 1 };
+            if r.hx - r.lx < dx + 3 + xborder || r.hy - r.ly < dy + 3 + yborder {
+                continue;
+            }
+            xabs = r.lx + if r.lx > 0 { XLIM } else { 3 } + rng.rn2(r.hx - if r.lx > 0 { r.lx } else { 3 } - dx - xborder + 1);
+            yabs = r.ly + if r.ly > 0 { YLIM } else { 2 } + rng.rn2(r.hy - if r.ly > 0 { r.ly } else { 2 } - dy - yborder + 1);
+            if r.ly == 0 && r.hy >= ROWNO - 1 && (top_rooms == 0 || rng.rn2(top_rooms) == 0) && yabs + dy > ROWNO / 2 {
+                yabs = rng.rn1(3, 2);
+                if top_rooms < 4 && dy > 1 {
+                    dy -= 1;
+                }
+            }
+            if !check_room(level, rng, &mut xabs, &mut dx, &mut yabs, &mut dy, false, themed) {
+                continue;
+            }
+            wtmp = dx + 1;
+            htmp = dy + 1;
+            r1 = r;
+            r2 = NhRect { lx: xabs - 1, ly: yabs - 1, hx: xabs + wtmp, hy: yabs + htmp };
+        } else {
+            let (mut xt, mut yt, mut wt, mut ht) = (spec.x, spec.y, spec.w, spec.h);
+            let mut rndpos = 0;
+            if xt < 0 && yt < 0 {
+                xt = rng.rnd(5);
+                yt = rng.rnd(5);
+                rndpos = 1;
+            }
+            if wt < 0 || ht < 0 {
+                wt = rng.rn1(15, 3);
+                ht = rng.rn1(8, 2);
+            }
+            let xal = if spec.xalign == -1 { rng.rnd(3) } else { spec.xalign };
+            let yal = if spec.yalign == -1 { rng.rnd(3) } else { spec.yalign };
+            xabs = ((xt - 1) * COLNO) / 5 + 1;
+            yabs = ((yt - 1) * ROWNO) / 5 + 1;
+            match xal {
+                5 => xabs += COLNO / 5 - wt,
+                3 => xabs += (COLNO / 5 - wt) / 2,
+                _ => {}
+            }
+            match yal {
+                5 => yabs += ROWNO / 5 - ht,
+                3 => yabs += (ROWNO / 5 - ht) / 2,
+                _ => {}
+            }
+            if xabs + wt - 1 > COLNO - 2 {
+                xabs = COLNO - wt - 3;
+            }
+            xabs = xabs.max(2);
+            if yabs + ht - 1 > ROWNO - 2 {
+                yabs = ROWNO - ht - 3;
+            }
+            yabs = yabs.max(2);
+            let want = NhRect { lx: xabs - 1, ly: yabs - 1, hx: xabs + wt + rndpos, hy: yabs + ht + rndpos };
+            let Some(r) = rects.get(want) else { continue };
+            let (mut dx, mut dy) = (wt, ht);
+            if !check_room(level, rng, &mut xabs, &mut dx, &mut yabs, &mut dy, false, themed) {
+                continue;
+            }
+            wtmp = wt;
+            htmp = ht;
+            r1 = r;
+            r2 = want;
+        }
+        found = Some((r1, r2, xabs, yabs, wtmp, htmp));
+        break;
+    }
+    let (r1, r2, xabs, yabs, w, h) = found?;
+    rects.split(r1, r2);
+    Some(carve_room(level, xabs, yabs, xabs + w - 1, yabs + h - 1, lit, spec.kind))
+}
+
+/// `create_subroom()`: a room inside `parent`, at coordinates relative to
+/// its interior.
+pub fn create_subroom(level: &mut Level, rng: &mut Rng, parent: usize, spec: &VRoom, depth: i32) -> Option<usize> {
+    let p = level.rooms.get(parent)?.clone();
+    let width = p.hx - p.lx + 1;
+    let height = p.hy - p.ly + 1;
+    if width < 4 || height < 4 {
+        return None;
+    }
+    let w = if spec.w == -1 { rng.rnd(width - 3) } else { spec.w };
+    let h = if spec.h == -1 { rng.rnd(height - 3) } else { spec.h };
+    let mut x = if spec.x == -1 { rng.rnd((width - w).max(1)) } else { spec.x };
+    let mut y = if spec.y == -1 { rng.rnd((height - h).max(1)) } else { spec.y };
+    if x == 1 {
+        x = 0;
+    }
+    if y == 1 {
+        y = 0;
+    }
+    if x + w + 1 == width {
+        x += 1;
+    }
+    if y + h + 1 == height {
+        y += 1;
+    }
+    let lit = spec.lit.unwrap_or_else(|| random_lit(rng, depth));
+    let idx = carve_room(level, p.lx + x, p.ly + y, p.lx + x + w - 1, p.ly + y + h - 1, lit, spec.kind);
+    level.rooms[idx].parent = Some(parent);
+    Some(idx)
+}
+
+/// `makerooms()` without themed rooms: random rooms until the free
+/// rectangles run out.
 pub fn make_rooms(level: &mut Level, rng: &mut Rng, depth: i32) {
-    let target = rng.rn1(5, 6) as usize;
-    let mut failures = 0;
-    while level.rooms.len() < target && failures < 60 {
-        let spec = RoomSpec { absolute: true, ..Default::default() };
-        if create_room(level, rng, &spec, depth).is_none() {
-            failures += 1;
+    let mut rects = Rects::default();
+    while level.rooms.len() < MAX_ROOMS - 1 && rects.any_left() {
+        if create_room_in(level, rng, &mut rects, &VRoom::default(), depth, false).is_none() {
+            break;
         }
     }
     sort_rooms(level);
@@ -155,6 +435,9 @@ pub fn sort_rooms(level: &mut Level) {
         r
     };
     level.rooms = rooms;
+    for r in level.rooms.iter_mut() {
+        r.parent = r.parent.map(|p| remap[p]);
+    }
     for p in Pos::all() {
         if let Some(cell) = level.cells.get_mut(p) {
             if let Some(r) = cell.room {
@@ -315,6 +598,9 @@ pub fn dig_corridor(level: &mut Level, rng: &mut Rng, org: Pos, dest: Pos, nxcor
 #[allow(clippy::too_many_arguments)]
 fn join(level: &mut Level, rng: &mut Rng, a: usize, b: usize, ia: usize, ib: usize, nxcor: bool, depth: i32, smeq: &mut [usize]) {
     let (c, t) = (level.rooms[a].clone(), level.rooms[b].clone());
+    if c.unjoined || t.unjoined {
+        return;
+    }
     let (dd, tt, dx, dy);
     if t.lx > c.hx {
         dx = 1;
@@ -362,8 +648,8 @@ fn join(level: &mut Level, rng: &mut Rng, a: usize, b: usize, ia: usize, ib: usi
 
 /// `makecorridors()`.
 pub fn join_rooms(level: &mut Level, rng: &mut Rng, depth: i32) {
-    let all: Vec<usize> = (0..level.rooms.len()).collect();
-    join_room_list(level, rng, depth, &all);
+    let top: Vec<usize> = (0..level.rooms.len()).filter(|r| level.rooms[*r].parent.is_none()).collect();
+    join_room_list(level, rng, depth, &top);
 }
 
 /// `makecorridors()` over some of the rooms, in left-to-right order.

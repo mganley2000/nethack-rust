@@ -89,8 +89,9 @@ impl ShopKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum RoomKind {
+    #[default]
     Ordinary,
     Shop(ShopKind),
     Zoo,
@@ -107,7 +108,7 @@ pub enum RoomKind {
     Swamp,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Room {
     /// Interior bounds, inclusive.
     pub lx: i32,
@@ -119,6 +120,21 @@ pub struct Room {
     pub doors: Vec<Pos>,
     #[serde(default)]
     pub keeper: Option<MonsterId>,
+    /// `THEMEROOM`: never turned into a shop or other special room.
+    #[serde(default)]
+    pub themed: bool,
+    /// Gets no random contents (`needfill != FILL_NORMAL`).
+    #[serde(default)]
+    pub unfilled: bool,
+    /// Left out of the corridors (`!needjoining`).
+    #[serde(default)]
+    pub unjoined: bool,
+    /// Lies inside this other room.
+    #[serde(default)]
+    pub parent: Option<usize>,
+    /// Shaped by a flood fill, so only squares marked with the room belong.
+    #[serde(default)]
+    pub irregular: bool,
 }
 
 impl Room {
@@ -217,12 +233,72 @@ pub struct Cell {
     pub lit: bool,
     pub room: Option<u8>,
     pub nondiggable: bool,
+    /// Phasing creatures cannot pass (`W_NONPASSWALL`).
+    #[serde(default)]
+    pub nopasswall: bool,
 }
 
 impl Default for Cell {
     fn default() -> Self {
-        Cell { terrain: Terrain::Stone, lit: false, room: None, nondiggable: false }
+        Cell { terrain: Terrain::Stone, lit: false, room: None, nondiggable: false, nopasswall: false }
     }
+}
+
+/// A drawbridge: the span over the moat and the portcullis square in the
+/// wall behind it (`DRAWBRIDGE_UP`/`DOWN` and `DBWALL`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Drawbridge {
+    pub span: Pos,
+    pub wall: Pos,
+    /// What the raised span leaves exposed: moat, lava, or ice.
+    pub under: Terrain,
+}
+
+/// `des.exclusion()` zone kinds (`LR_TELE` .. `LR_MONGEN`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExclusionKind {
+    Teleport,
+    TeleportUp,
+    TeleportDown,
+    MonsterGeneration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Exclusion {
+    pub kind: ExclusionKind,
+    pub lo: Pos,
+    pub hi: Pos,
+}
+
+/// `des.teleport_region()`: where arrivals land (`updest`/`dndest`), and
+/// the box teleports may not cross.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TeleRegion {
+    /// Arrivals from above (`Some(false)`, "down"), below (`Some(true)`),
+    /// or either.
+    pub up: Option<bool>,
+    pub lo: Pos,
+    pub hi: Pos,
+    pub exclude: Option<(Pos, Pos)>,
+}
+
+/// Timed changes attached to a level square or object.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum LevelTimerKind {
+    /// `MELT_ICE_AWAY`.
+    MeltIce(Pos),
+    /// `ZOMBIFY_MON`: a buried corpse rises as a zombie.
+    Zombify(ObjectId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LevelTimer {
+    pub turn: u64,
+    pub kind: LevelTimerKind,
+}
+
+pub(crate) fn within(p: Pos, lo: Pos, hi: Pos) -> bool {
+    p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -241,15 +317,24 @@ pub struct Level {
     pub engravings: Vec<Engraving>,
     pub altars: Vec<Altar>,
     pub flags: LevelFlags,
-    /// Where arriving from above (`up_region`) or below may land, if constrained.
-    pub arrival_regions: Vec<(bool, Pos, Pos)>,
+    #[serde(default)]
+    pub tele_regions: Vec<TeleRegion>,
+    #[serde(default)]
+    pub exclusions: Vec<Exclusion>,
     /// Shown once on first arrival (`des.message`).
     pub arrival_message: Option<String>,
     /// Branch entry (e.g. the Mines staircase) leads here.
     pub branch: Option<(Pos, LevelKey)>,
+    /// Portals a script placed by level name (the fake Wizard's Towers).
+    #[serde(default)]
+    pub portals: Vec<(Pos, LevelKey)>,
     pub visited: bool,
     #[serde(default)]
     pub clouds: Vec<crate::region::GasCloud>,
+    #[serde(default)]
+    pub drawbridges: Vec<Drawbridge>,
+    #[serde(default)]
+    pub timers: Vec<LevelTimer>,
 }
 
 impl Level {
@@ -267,12 +352,40 @@ impl Level {
             engravings: Vec::new(),
             altars: Vec::new(),
             flags: LevelFlags::default(),
-            arrival_regions: Vec::new(),
+            tele_regions: Vec::new(),
+            exclusions: Vec::new(),
             arrival_message: None,
             branch: None,
+            portals: Vec::new(),
             visited: false,
             clouds: Vec::new(),
+            drawbridges: Vec::new(),
+            timers: Vec::new(),
         }
+    }
+
+    /// `is_exclusion_zone()`: teleport kinds also match the general zone.
+    pub fn is_excluded(&self, kind: ExclusionKind, p: Pos) -> bool {
+        self.exclusions.iter().any(|z| {
+            let matches = z.kind == kind
+                || (z.kind == ExclusionKind::Teleport && matches!(kind, ExclusionKind::TeleportUp | ExclusionKind::TeleportDown));
+            matches && within(p, z.lo, z.hi)
+        })
+    }
+
+    /// `tele_jump_ok()`: a teleport may not cross into or out of a
+    /// teleport region's excluded box.
+    pub fn tele_jump_ok(&self, from: Pos, to: Pos) -> bool {
+        to.is_ok()
+            && self.tele_regions.iter().all(|r| match r.exclude {
+                Some((lo, hi)) => within(from, lo, hi) == within(to, lo, hi),
+                None => true,
+            })
+    }
+
+    /// `find_drawbridge()`: the drawbridge whose span or portcullis is `p`.
+    pub fn drawbridge_at(&self, p: Pos) -> Option<Drawbridge> {
+        self.drawbridges.iter().find(|d| d.span == p || d.wall == p).copied()
     }
 
     pub fn terrain(&self, p: Pos) -> Terrain {

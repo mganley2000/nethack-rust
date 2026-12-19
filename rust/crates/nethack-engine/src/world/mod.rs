@@ -6,6 +6,9 @@ pub mod terrain;
 pub mod trap;
 
 pub use dungeon::{Branch, Dungeon, DungeonSpec, LinkKind};
-pub use level::{Altar, Cell, EngraveKind, Engraving, Level, LevelFlags, LevelKey, Room, RoomKind, ShopKind, Stairway};
+pub use level::{
+    Altar, Cell, Drawbridge, EngraveKind, Engraving, Exclusion, ExclusionKind, Level, LevelFlags, LevelKey, LevelTimer, LevelTimerKind, Room, RoomKind,
+    ShopKind, Stairway, TeleRegion,
+};
 pub use terrain::{DoorState, Terrain, WallKind};
 pub use trap::{Trap, TrapKind};

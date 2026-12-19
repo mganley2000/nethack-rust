@@ -4,7 +4,7 @@
 mod pray;
 mod spell;
 mod wish;
-mod zap;
+pub(crate) mod zap;
 
 pub(crate) use zap::{effect_name, ray_name, Source};
 

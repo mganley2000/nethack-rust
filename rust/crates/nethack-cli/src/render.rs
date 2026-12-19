@@ -27,7 +27,7 @@ fn terrain_color(t: Terrain) -> Color {
         Terrain::IronBars => Color::Cyan,
         Terrain::Ice => Color::Cyan,
         Terrain::Throne => Color::Yellow,
-        Terrain::Drawbridge => Color::Brown,
+        Terrain::Drawbridge | Terrain::DrawbridgeWall => Color::Brown,
         _ => Color::Gray,
     }
 }

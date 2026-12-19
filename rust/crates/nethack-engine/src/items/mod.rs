@@ -5,6 +5,7 @@ mod accessory;
 mod apply;
 mod container;
 mod eat;
+pub(crate) mod music;
 mod pickup;
 mod potion;
 mod scroll;

@@ -138,6 +138,10 @@ fn burned_engravings_resist_smudging() {
 fn dust_smudges() {
     let mut g = arena("Valkyrie", ROOM);
     submit(&mut g, Command::Engrave { with: Some('-'), text: Some("Elbereth".into()) });
+    let here = g.w.hero.pos;
+    // Dust garbles a letter in 25; settle the text so the rubbing is what's tested.
+    let e = g.lvl_mut().engravings.iter_mut().find(|e| e.pos == here).expect("engraved");
+    e.text = "Elbereth".into();
     assert!(g.hero_on_elbereth());
     g.wipe_engraving_here(5);
     assert!(!g.hero_on_elbereth(), "five rubbed-out letters");

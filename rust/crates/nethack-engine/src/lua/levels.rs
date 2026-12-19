@@ -7,6 +7,7 @@
 //! afterwards. Unknown `des`/`nh` functions are no-ops.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -16,7 +17,11 @@ use super::selection::{self, as_sel};
 use crate::geom::{Pos, COLNO, ROWNO};
 use crate::mapgen::{cave, maze, rooms};
 use crate::rng::Rng;
-use crate::world::{DoorState, EngraveKind, Engraving, Level, LevelKey, Room, RoomKind, ShopKind, Stairway, Terrain, TrapKind, WallKind};
+use crate::region::GasCloud;
+use crate::world::{
+    DoorState, Drawbridge, EngraveKind, Engraving, Exclusion, ExclusionKind, Level, LevelKey, Room, RoomKind, ShopKind, Stairway, TeleRegion, Terrain, TrapKind,
+    WallKind,
+};
 
 /// An inclusive rectangle of absolute map squares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +56,11 @@ pub(crate) struct MonsterSpec {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ObjectSpec {
+    /// Turns until a buried corpse rises as a zombie (`zombify-mon`).
+    pub zombify: Option<i32>,
+    /// Added to a container's own contents (`obj:addcontent()`).
+    pub extra: Vec<ObjectSpec>,
+    pub lit: Option<bool>,
     /// Object name or class symbol; None for random.
     pub what: Option<String>,
     pub pos: Option<Pos>,
@@ -70,6 +80,9 @@ pub(crate) struct TrapSpec {
     pub kind: Option<String>,
     pub pos: Option<Pos>,
     pub area: Option<Rect>,
+    pub seen: bool,
+    pub dest: Option<Pos>,
+    pub spider: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +98,8 @@ pub(crate) struct LevRegion {
     pub kind: String,
     pub area: Rect,
     pub exclude: Option<Rect>,
+    /// The level a `portal` region leads to.
+    pub name: Option<String>,
 }
 
 /// A room that needs stocking once the game can make monsters.
@@ -108,9 +123,12 @@ pub(crate) struct Built {
     pub premapped: bool,
     pub solidify: bool,
     pub messages: Vec<String>,
+    /// `nh.start_timer_at(x, y, "melt-ice", t)`: squares and delays.
+    pub ice_timers: Vec<(Pos, i32)>,
 }
 
-/// The hero as scripts see it through `u`.
+/// The hero as scripts see it through `u`, plus catalog facts scripts
+/// ask about objects.
 #[derive(Debug, Clone)]
 pub(crate) struct HeroInfo {
     pub role: String,
@@ -119,6 +137,11 @@ pub(crate) struct HeroInfo {
     pub alignment: i32,
     pub level: i32,
     pub turn: u64,
+    /// Object name to material name, for `obj:class()`.
+    pub materials: Rc<HashMap<String, String>>,
+    /// Wizard mode's forced themed room and fill (`THEMERM`, `THEMERMFILL`).
+    pub theme_room: Option<String>,
+    pub theme_fill: Option<String>,
 }
 
 pub(super) struct State {
@@ -131,6 +154,12 @@ pub(super) struct State {
     subrooms: Vec<usize>,
     collect: Vec<Vec<ObjectSpec>>,
     out: Built,
+    /// Making the rooms of an ordinary level (`in_mk_themerooms`).
+    themed: bool,
+    /// The current themed room could not be placed (`themeroom_failed`).
+    failed: bool,
+    rects: rooms::Rects,
+    materials: Rc<HashMap<String, String>>,
 }
 
 impl State {
@@ -144,6 +173,13 @@ impl State {
     pub fn abs(&self, x: i32, y: i32) -> Pos {
         let o = self.origin();
         Pos::new(o.x + x, o.y + y)
+    }
+
+    /// `selection_from_mkroom()`: the current room's own squares.
+    pub fn room_cells(&self) -> Vec<Pos> {
+        let Some(&idx) = self.room_stack.last() else { return Vec::new() };
+        let Some(r) = self.level.rooms.get(idx) else { return Vec::new() };
+        r.cells().filter(|p| self.level.room_at(*p) == Some(idx)).collect()
     }
 
     pub fn room_rect(&self) -> Option<(Pos, Pos)> {
@@ -410,11 +446,22 @@ fn des_map(lua: &Lua, st: &St, v: Vec<Value>) -> mlua::Result<Value> {
         Some(Value::Table(t)) => (tstr(t, "map").unwrap_or_default(), Some(t.clone())),
         _ => return Ok(Value::Nil),
     };
+    if st.borrow().themed && st.borrow().failed {
+        return Ok(Value::Nil);
+    }
     let lines: Vec<Vec<char>> = text.trim_start_matches('\n').trim_end_matches('\n').lines().map(|l| l.chars().collect()).collect();
     let h = lines.len() as i32;
     let w = lines.iter().map(|l| l.len()).max().unwrap_or(0) as i32;
     let (xmax, ymax) = (COLNO - 2, ROWNO - 1);
     let given = t.as_ref().and_then(table_coord);
+    let aligned = t.as_ref().is_some_and(|t| tstr(t, "halign").is_some() || tstr(t, "valign").is_some());
+    if st.borrow().themed && given.is_none() && !aligned {
+        let Some((xs, ys)) = themed_map_spot(&mut st.borrow_mut(), &lines, w, h) else {
+            st.borrow_mut().failed = true;
+            return Ok(Value::Nil);
+        };
+        return load_map(lua, st, &lines, xs, ys, w, h, t.as_ref().and_then(|t| tfunc(t, "contents")), true);
+    }
     let (mut xs, mut ys) = match given {
         Some((x, y)) => (x, y),
         None => {
@@ -437,19 +484,75 @@ fn des_map(lua: &Lua, st: &St, v: Vec<Value>) -> mlua::Result<Value> {
     };
     xs = xs.clamp(1, (COLNO - w).max(1));
     ys = ys.clamp(0, (ROWNO - h).max(0));
-    {
+    load_map(lua, st, &lines, xs, ys, w, h, t.as_ref().and_then(|t| tfunc(t, "contents")), false)
+}
+
+/// `lspo_map()` for a themed room: a random spot where the map overwrites
+/// nothing but rock, trying 100 times.
+fn themed_map_spot(s: &mut State, lines: &[Vec<char>], w: i32, h: i32) -> Option<(i32, i32)> {
+    for _ in 0..=100 {
+        let xs = 1 + s.rng.rn2((COLNO - 1 - w).max(1));
+        let ys = s.rng.rn2((ROWNO - h).max(1));
+        if ys < 0 || ys + h > ROWNO {
+            return None;
+        }
+        let mut ok = true;
+        'scan: for y in ys - 1..(ys + h).min(ROWNO) + 1 {
+            for x in xs - 1..(xs + w).min(COLNO) + 1 {
+                let p = Pos::new(x, y);
+                if !p.is_ok() {
+                    ok = false;
+                    break 'scan;
+                }
+                let inside = y >= ys && y < ys + h && x >= xs && x < xs + w;
+                let t = s.level.terrain(p);
+                let roomless = s.level.room_at(p).is_none();
+                if !inside {
+                    if t != Terrain::Stone || !roomless {
+                        ok = false;
+                        break 'scan;
+                    }
+                    continue;
+                }
+                let ch = lines.get((y - ys) as usize).and_then(|r| r.get((x - xs) as usize)).copied().unwrap_or(' ');
+                let Some(Some(want)) = map_terrain(ch) else { continue };
+                if (t != Terrain::Stone && t != want) || !roomless {
+                    ok = false;
+                    break 'scan;
+                }
+            }
+        }
+        if ok {
+            return Some((xs, ys));
+        }
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_map(lua: &Lua, st: &St, lines: &[Vec<char>], xs: i32, ys: i32, w: i32, h: i32, contents: Option<Function>, themed: bool) -> mlua::Result<Value> {
+    let saved = {
         let mut s = st.borrow_mut();
         for (dy, row) in lines.iter().enumerate() {
             for (dx, ch) in row.iter().enumerate() {
                 let p = Pos::new(xs + dx as i32, ys + dy as i32);
-                s.set_terrain(p, *ch, None);
+                s.set_terrain(p, *ch, themed.then_some(false));
             }
         }
+        let saved = (s.map_origin, s.frame);
         s.map_origin = Pos::new(xs, ys);
         s.frame = Some(Rect { lo: Pos::new(xs, ys), hi: Pos::new(xs + w - 1, ys + h - 1) });
+        saved
+    };
+    if let Some(f) = contents {
+        let size = lua.create_table()?;
+        size.set("width", w)?;
+        size.set("height", h)?;
+        f.call::<()>(size)?;
     }
-    if let Some(f) = t.as_ref().and_then(|t| tfunc(t, "contents")) {
-        f.call::<()>(())?;
+    if themed {
+        let mut s = st.borrow_mut();
+        (s.map_origin, s.frame) = saved;
     }
     let mut area = selection::Sel::new(st);
     for y in ys..ys + h {
@@ -460,60 +563,98 @@ fn des_map(lua: &Lua, st: &St, v: Vec<Value>) -> mlua::Result<Value> {
     Ok(Value::UserData(lua.create_userdata(area)?))
 }
 
+/// `l_push_mkroom_table()`: what a room's `contents` function sees.
+fn room_table(lua: &Lua, st: &St, idx: usize) -> mlua::Result<Table> {
+    let s = st.borrow();
+    let r = &s.level.rooms[idx];
+    let t = lua.create_table()?;
+    t.set("width", r.hx - r.lx + 1)?;
+    t.set("height", r.hy - r.ly + 1)?;
+    let region = lua.create_table()?;
+    region.set("x1", r.lx)?;
+    region.set("y1", r.ly)?;
+    region.set("x2", r.hx)?;
+    region.set("y2", r.hy)?;
+    t.set("region", region)?;
+    t.set("lit", r.lit)?;
+    t.set("irregular", r.irregular)?;
+    t.set("needjoining", !r.unjoined)?;
+    t.set("needfill", i32::from(!r.unfilled))?;
+    t.set("type", if r.themed { "themed" } else { "ordinary" })?;
+    Ok(t)
+}
+
 fn des_room(lua: &Lua, st: &St, v: Vec<Value>) -> mlua::Result<bool> {
     let t = match v.first() {
         Some(Value::Table(t)) => t.clone(),
         _ => lua.create_table()?,
     };
-    let mut kind = room_kind(&tstr(&t, "type").unwrap_or_else(|| "ordinary".into()));
+    if st.borrow().themed && st.borrow().failed {
+        return Ok(false);
+    }
+    let type_name = tstr(&t, "type").unwrap_or_else(|| "ordinary".into());
+    let mut kind = room_kind(&type_name);
     let idx = {
         let mut s = st.borrow_mut();
         let s = &mut *s;
-        if let Some(chance) = tint(&t, "chance") {
-            if s.rng.rn2(100) >= chance {
-                kind = RoomKind::Ordinary;
-            }
+        let chance = tint(&t, "chance").unwrap_or(100);
+        if chance != 0 && s.rng.rn2(100) >= chance {
+            kind = RoomKind::Ordinary;
         }
-        let (rx, ry) = (s.rng.rn2(3) - 1, s.rng.rn2(3) - 1);
-        let align = |a: Option<String>, random: i32| match a.as_deref() {
-            Some("left" | "top") => -1,
-            Some("right" | "bottom") => 1,
-            Some("random") => random,
-            _ => 0,
+        let xalign = match tstr(&t, "xalign").as_deref() {
+            Some("left") => 1,
+            Some("half-left") => 2,
+            Some("center") => 3,
+            Some("half-right") => 4,
+            Some("right") => 5,
+            _ => -1,
+        };
+        let yalign = match tstr(&t, "yalign").as_deref() {
+            Some("top") => 1,
+            Some("center") => 3,
+            Some("bottom") => 5,
+            _ => -1,
+        };
+        let (x, y) = table_coord(&t).unwrap_or((-1, -1));
+        let spec = rooms::VRoom {
+            x,
+            y,
+            w: tint(&t, "w").unwrap_or(-1),
+            h: tint(&t, "h").unwrap_or(-1),
+            xalign,
+            yalign,
+            lit: tint(&t, "lit").filter(|l| *l >= 0).map(|l| l != 0),
+            kind,
         };
         let parent = s.room_stack.last().copied();
-        let spec = rooms::RoomSpec {
-            x: tint(&t, "x").filter(|x| *x >= 0),
-            y: tint(&t, "y").filter(|y| *y >= 0),
-            w: tint(&t, "w").filter(|w| *w > 0),
-            h: tint(&t, "h").filter(|h| *h > 0),
-            xalign: align(tstr(&t, "xalign"), rx),
-            yalign: align(tstr(&t, "yalign"), ry),
-            lit: tint(&t, "lit").filter(|l| *l >= 0).map(|l| l != 0),
-            kind: Some(kind),
-            absolute: false,
-            parent,
+        let made = match parent {
+            Some(p) => rooms::create_subroom(&mut s.level, &mut s.rng, p, &spec, s.depth),
+            None => rooms::create_room_in(&mut s.level, &mut s.rng, &mut s.rects, &spec, s.depth, s.themed),
         };
-        let Some(idx) = rooms::create_room(&mut s.level, &mut s.rng, &spec, s.depth) else { return Ok(false) };
+        let Some(idx) = made else {
+            if s.themed {
+                s.failed = true;
+            }
+            return Ok(false);
+        };
+        let filled = tint(&t, "filled").map_or(!s.themed, |f| f != 0);
+        let r = &mut s.level.rooms[idx];
+        r.themed = type_name == "themed";
+        r.unfilled = !filled;
+        r.unjoined = !tbool(&t, "joined").unwrap_or(true);
         if parent.is_some() {
             s.subrooms.push(idx);
         }
         if kind != RoomKind::Ordinary {
             let r = &s.level.rooms[idx];
-            s.out.special_rooms.push(SpecialRoom { at: Pos::new(r.lx, r.ly), kind, filled: tbool(&t, "filled").unwrap_or(true) });
+            s.out.special_rooms.push(SpecialRoom { at: Pos::new(r.lx, r.ly), kind, filled: tint(&t, "filled").is_none_or(|f| f != 0) });
         }
         idx
     };
     if let Some(f) = tfunc(&t, "contents") {
-        let room_table = lua.create_table()?;
-        {
-            let s = st.borrow();
-            let r = &s.level.rooms[idx];
-            room_table.set("width", r.hx - r.lx + 1)?;
-            room_table.set("height", r.hy - r.ly + 1)?;
-        }
+        let table = room_table(lua, st, idx)?;
         st.borrow_mut().room_stack.push(idx);
-        let result = f.call::<()>(room_table);
+        let result = f.call::<()>(table);
         st.borrow_mut().room_stack.pop();
         result?;
     }
@@ -597,11 +738,10 @@ fn region_rect(s: &State, t: &Table, key: &str, islev: bool) -> Option<Rect> {
 fn des_levregion(st: &St, v: Vec<Value>) {
     let Some(Value::Table(t)) = v.first() else { return };
     let mut s = st.borrow_mut();
-    let islev = tbool(t, "region_islev").unwrap_or(false);
-    let Some(area) = region_rect(&s, t, "region", islev) else { return };
-    let exclude = region_rect(&s, t, "exclude", islev);
+    let Some((area, exclude)) = lregion_boxes(&s, t) else { return };
     let kind = tstr(t, "type").unwrap_or_else(|| "stair-up".into());
-    s.out.regions.push(LevRegion { kind, area, exclude });
+    let name = tstr(t, "name");
+    s.out.regions.push(LevRegion { kind, area, exclude, name });
 }
 
 fn light(s: &mut State, cells: &[Pos], lit: bool) {
@@ -638,43 +778,109 @@ fn des_region(lua: &Lua, st: &St, v: Vec<Value>) -> mlua::Result<()> {
     let Some(rect) = rect else { return Ok(()) };
     let lit = match tint(&t, "lit") {
         Some(l) if l >= 0 => l != 0,
-        _ => st.borrow_mut().rng.rn2(2) == 0,
+        _ => {
+            let mut s = st.borrow_mut();
+            let depth = s.depth;
+            rooms::random_lit(&mut s.rng, depth)
+        }
     };
-    let kind = room_kind(&tstr(&t, "type").unwrap_or_else(|| "ordinary".into()));
+    let type_name = tstr(&t, "type").unwrap_or_else(|| "ordinary".into());
+    let kind = room_kind(&type_name);
     let contents = tfunc(&t, "contents");
-    light(&mut st.borrow_mut(), &rect.cells().collect::<Vec<_>>(), lit);
-    if kind == RoomKind::Ordinary && contents.is_none() {
+    let irregular = tbool(&t, "irregular").unwrap_or(false);
+    let themed_mode = st.borrow().themed;
+    if !irregular {
+        light(&mut st.borrow_mut(), &rect.cells().collect::<Vec<_>>(), lit);
+    }
+    if kind == RoomKind::Ordinary && contents.is_none() && !irregular && !themed_mode {
         return Ok(());
     }
     let idx = {
         let mut s = st.borrow_mut();
         let idx = s.level.rooms.len();
-        let doors: Vec<Pos> = Rect { lo: rect.lo.offset(-1, -1), hi: rect.hi.offset(1, 1) }
+        let cells: Vec<Pos> = if irregular { flood_room(&mut s, rect.lo, lit) } else { rect.cells().collect() };
+        let (lo, hi) = bounds(&cells).unwrap_or((rect.lo, rect.hi));
+        let doors: Vec<Pos> = Rect { lo: lo.offset(-1, -1), hi: hi.offset(1, 1) }
             .cells()
-            .filter(|p| !rect.contains(*p) && s.level.terrain(*p).is_door())
+            .filter(|p| s.level.terrain(*p).is_door() && p.neighbors().any(|q| cells.contains(&q)))
             .collect();
-        s.level.rooms.push(Room { lx: rect.lo.x, ly: rect.lo.y, hx: rect.hi.x, hy: rect.hi.y, lit, kind, doors, keeper: None });
-        for p in rect.cells() {
-            if let Some(c) = s.level.cells.get_mut(p) {
-                if c.terrain.is_floor() || matches!(c.terrain, Terrain::Altar | Terrain::Fountain | Terrain::Throne | Terrain::Sink) {
+        s.level.rooms.push(Room {
+            lx: lo.x,
+            ly: lo.y,
+            hx: hi.x,
+            hy: hi.y,
+            lit,
+            kind,
+            doors,
+            themed: type_name == "themed",
+            unfilled: !tint(&t, "filled").is_some_and(|f| f != 0),
+            unjoined: !tbool(&t, "joined").unwrap_or(true),
+            irregular,
+            ..Default::default()
+        });
+        for p in &cells {
+            if let Some(c) = s.level.cells.get_mut(*p) {
+                if irregular || c.terrain.is_floor() || matches!(c.terrain, Terrain::Altar | Terrain::Fountain | Terrain::Throne | Terrain::Sink) {
                     c.room = Some(idx as u8);
                 }
             }
         }
-        s.subrooms.push(idx);
+        if !themed_mode {
+            s.subrooms.push(idx);
+        }
         if kind != RoomKind::Ordinary {
             let filled = tbool(&t, "filled").unwrap_or(false);
-            s.out.special_rooms.push(SpecialRoom { at: rect.lo, kind, filled });
+            s.out.special_rooms.push(SpecialRoom { at: lo, kind, filled });
         }
         idx
     };
     if let Some(f) = contents {
+        let table = room_table(lua, st, idx)?;
         st.borrow_mut().room_stack.push(idx);
-        let r = f.call::<()>(lua.create_table()?);
+        let r = f.call::<()>(table);
         st.borrow_mut().room_stack.pop();
         r?;
     }
     Ok(())
+}
+
+fn bounds(cells: &[Pos]) -> Option<(Pos, Pos)> {
+    let lo = Pos::new(cells.iter().map(|p| p.x).min()?, cells.iter().map(|p| p.y).min()?);
+    let hi = Pos::new(cells.iter().map(|p| p.x).max()?, cells.iter().map(|p| p.y).max()?);
+    Some((lo, hi))
+}
+
+/// `flood_fill_rm()` with `anyroom`: the floor connected to `start`, lit
+/// along with the walls around it.
+fn flood_room(s: &mut State, start: Pos, lit: bool) -> Vec<Pos> {
+    let fg = s.level.terrain(start);
+    let mut out = Vec::new();
+    let mut seen = vec![start];
+    let mut stack = vec![start];
+    while let Some(p) = stack.pop() {
+        if !p.is_ok() || s.level.terrain(p) != fg {
+            continue;
+        }
+        out.push(p);
+        if let Some(c) = s.level.cells.get_mut(p) {
+            c.lit = lit;
+        }
+        for q in p.neighbors() {
+            let t = s.level.terrain(q);
+            if lit && (t.is_wall() || t.is_door() || t == Terrain::SecretDoor) {
+                if let Some(c) = s.level.cells.get_mut(q) {
+                    c.lit = true;
+                }
+            }
+        }
+        for q in [p.offset(1, 0), p.offset(-1, 0), p.offset(0, 1), p.offset(0, -1)] {
+            if !seen.contains(&q) {
+                seen.push(q);
+                stack.push(q);
+            }
+        }
+    }
+    out
 }
 
 fn des_terrain(st: &St, v: Vec<Value>) {
@@ -729,6 +935,9 @@ fn des_replace_terrain(st: &St, v: Vec<Value>) {
     let chance = tint(t, "chance").unwrap_or(100);
     for p in cells {
         if terrain_matches(from, s.level.terrain(p)) && s.rng.rn2(100) < chance {
+            if to == 'A' && s.level.terrain(p) == Terrain::SecretDoor {
+                continue;
+            }
             s.set_terrain(p, to, None);
         }
     }
@@ -878,14 +1087,117 @@ fn des_mazewalk(st: &St, v: Vec<Value>) {
     maze::maze_walk(&mut s.level, &mut s.rng, p);
 }
 
+/// `create_drawbridge()`: the span at `x,y` over the moat, its portcullis
+/// in the wall one step toward `dir`.
 fn des_drawbridge(st: &St, v: Vec<Value>) {
     let Some(Value::Table(t)) = v.first() else { return };
     let mut s = st.borrow_mut();
+    let s = &mut *s;
     let Some((x, y)) = table_coord(t) else { return };
-    let p = s.abs(x, y);
-    let open = tstr(t, "state").as_deref() == Some("open");
-    // A raised drawbridge is a locked gate across the moat.
-    s.level.set_terrain(p, if open { Terrain::Drawbridge } else { Terrain::Door(DoorState::Locked) });
+    let span = s.abs(x, y);
+    let dir = match tstr(t, "dir").as_deref() {
+        Some("north") => (0, -1),
+        Some("south") => (0, 1),
+        Some("east") => (1, 0),
+        Some("west") => (-1, 0),
+        _ => [(0, -1), (0, 1), (1, 0), (-1, 0)][s.rng.rn2(4) as usize],
+    };
+    let wall = span.offset(dir.0, dir.1);
+    if !s.level.terrain(wall).is_wall() {
+        return;
+    }
+    let open = match tstr(t, "state").as_deref() {
+        Some("open") => true,
+        Some("closed") => false,
+        _ => s.rng.rn2(2) == 0,
+    };
+    let under = match s.level.terrain(span) {
+        Terrain::Lava => Terrain::Lava,
+        Terrain::Ice => Terrain::Ice,
+        _ => Terrain::Moat,
+    };
+    s.level.set_terrain(span, if open { Terrain::Drawbridge } else { under });
+    s.level.set_terrain(wall, if open { Terrain::Door(DoorState::NoDoor) } else { Terrain::DrawbridgeWall });
+    if let Some(c) = s.level.cells.get_mut(wall) {
+        c.nondiggable = true;
+    }
+    s.level.drawbridges.retain(|d| d.span != span);
+    s.level.drawbridges.push(Drawbridge { span, wall, under });
+}
+
+/// The `region` and `exclude` boxes of a level region, each absolute when
+/// its `_islev` flag is set.
+fn lregion_boxes(s: &State, t: &Table) -> Option<(Rect, Option<Rect>)> {
+    let area = region_rect(s, t, "region", tbool(t, "region_islev").unwrap_or(false))?;
+    let exclude = region_rect(s, t, "exclude", tbool(t, "exclude_islev").unwrap_or(false));
+    Some((area, exclude))
+}
+
+/// `des.teleport_region()`: where level teleports and falls arrive.
+fn des_teleport_region(st: &St, v: Vec<Value>) {
+    let Some(Value::Table(t)) = v.first() else { return };
+    let mut s = st.borrow_mut();
+    let Some((area, exclude)) = lregion_boxes(&s, t) else { return };
+    let up = match tstr(t, "dir").as_deref() {
+        Some("up") => Some(true),
+        Some("down") => Some(false),
+        _ => None,
+    };
+    s.level.tele_regions.push(TeleRegion { up, lo: area.lo, hi: area.hi, exclude: exclude.map(|r| (r.lo, r.hi)) });
+}
+
+/// `des.exclusion()`.
+fn des_exclusion(st: &St, v: Vec<Value>) {
+    let Some(Value::Table(t)) = v.first() else { return };
+    let mut s = st.borrow_mut();
+    let kind = match tstr(t, "type").as_deref() {
+        Some("teleport-up") => ExclusionKind::TeleportUp,
+        Some("teleport-down") => ExclusionKind::TeleportDown,
+        Some("monster-generation") => ExclusionKind::MonsterGeneration,
+        _ => ExclusionKind::Teleport,
+    };
+    let Some(r) = region_rect(&s, t, "region", false) else { return };
+    s.level.exclusions.push(Exclusion { kind, lo: r.lo, hi: r.hi });
+}
+
+/// `des.non_passwall()`: squares phasing creatures cannot enter.
+fn des_non_passwall(st: &St, v: Vec<Value>) {
+    let mut s = st.borrow_mut();
+    let cells: Vec<Pos> = match v.first() {
+        Some(val) if as_sel(val).is_some() => as_sel(val).expect("selection").points(),
+        Some(Value::Table(t)) => match region_rect(&s, t, "region", false) {
+            Some(r) => r.cells().collect(),
+            None => Vec::new(),
+        },
+        _ => Pos::all().collect(),
+    };
+    for p in cells {
+        if let Some(c) = s.level.cells.get_mut(p) {
+            c.nopasswall = true;
+        }
+    }
+}
+
+/// `des.gas_cloud()`: a selection of fog lasts until dispersed; a single
+/// square of gas thins out like a scroll's.
+fn des_gas_cloud(st: &St, v: Vec<Value>) {
+    let Some(Value::Table(t)) = v.first() else { return };
+    let mut s = st.borrow_mut();
+    let damage = tint(t, "damage").unwrap_or(0);
+    let ttl = tint(t, "ttl").filter(|t| *t > -2);
+    let (cells, default_ttl) = match t.get::<Value>("selection").ok().as_ref().and_then(as_sel) {
+        Some(sel) => (sel.points(), -1),
+        None => {
+            let Some((x, y)) = table_coord(t) else { return };
+            let p = s.abs(x, y);
+            let ttl = s.rng.rn1(3, 4);
+            (vec![p], ttl)
+        }
+    };
+    if cells.is_empty() {
+        return;
+    }
+    s.level.clouds.push(GasCloud { cells, ttl: ttl.unwrap_or(default_ttl), damage, by_hero: false });
 }
 
 fn monster_spec(st: &St, v: Vec<Value>) -> mlua::Result<()> {
@@ -900,7 +1212,7 @@ fn monster_spec(st: &St, v: Vec<Value>) -> mlua::Result<()> {
             spec.what = tstr(t, "id").or_else(|| tstr(t, "class"));
             spec.pos = table_coord(t).map(|(x, y)| st.borrow().abs(x, y));
             spec.peaceful = tbool(t, "peaceful");
-            spec.asleep = tbool(t, "asleep");
+            spec.asleep = tbool(t, "asleep").or(tbool(t, "waiting").filter(|w| *w));
             spec.name = tstr(t, "name");
             spec.female = tbool(t, "female");
             spec.invisible = tbool(t, "invisible").unwrap_or(false);
@@ -918,7 +1230,7 @@ fn monster_spec(st: &St, v: Vec<Value>) -> mlua::Result<()> {
     Ok(())
 }
 
-fn object_spec(st: &St, v: Vec<Value>) -> mlua::Result<()> {
+fn object_spec(lua: &Lua, st: &St, v: Vec<Value>) -> mlua::Result<Value> {
     let mut spec = ObjectSpec { area: st.borrow().area(), ..Default::default() };
     let mut contents = None;
     match v.first() {
@@ -934,20 +1246,98 @@ fn object_spec(st: &St, v: Vec<Value>) -> mlua::Result<()> {
             spec.quantity = tint(t, "quantity");
             spec.montype = tstr(t, "montype");
             spec.name = tstr(t, "name");
-            spec.locked = tbool(t, "locked");
+            spec.locked = tbool(t, "locked").or(match tstr(t, "olocked").as_deref() {
+                Some("yes") => Some(true),
+                Some("no") => Some(false),
+                _ => None,
+            });
             spec.buried = tbool(t, "buried").unwrap_or(false);
+            spec.lit = tbool(t, "lit");
             contents = tfunc(t, "contents");
         }
         _ => {}
     }
+    if spec.pos.is_none() && (spec.buried || contents.is_some()) {
+        let mut s = st.borrow_mut();
+        spec.pos = s.random_spot(spec.area, |l, p| l.terrain(p).is_walkable() && !l.terrain(p).is_liquid());
+    }
     if let Some(f) = contents {
+        let me = lua.create_userdata(ObjRef { st: st.clone(), at: ObjAt::Own(RefCell::new(spec.clone())) })?;
         st.borrow_mut().collect.push(Vec::new());
-        let r = f.call::<()>(());
+        let r = f.call::<()>(me);
         spec.contents = Some(st.borrow_mut().collect.pop().unwrap_or_default());
         r?;
     }
-    st.borrow_mut().push_object(spec);
-    Ok(())
+    let at = {
+        let mut s = st.borrow_mut();
+        let top = s.collect.is_empty();
+        s.push_object(spec.clone());
+        if top {
+            ObjAt::Top(s.out.objects.len() - 1)
+        } else {
+            ObjAt::Own(RefCell::new(spec))
+        }
+    };
+    Ok(Value::UserData(lua.create_userdata(ObjRef { st: st.clone(), at })?))
+}
+
+/// Where an object handle's spec lives.
+enum ObjAt {
+    /// A level object, by index in the script's object list.
+    Top(usize),
+    /// Not on the level (yet): `obj.new()`, or a container's contents.
+    Own(RefCell<ObjectSpec>),
+}
+
+/// The object values `des.object()` and `obj.new()` hand to scripts.
+struct ObjRef {
+    st: St,
+    at: ObjAt,
+}
+
+impl ObjRef {
+    fn with<R>(&self, f: impl FnOnce(&mut ObjectSpec) -> R) -> R {
+        match &self.at {
+            ObjAt::Top(i) => f(&mut self.st.borrow_mut().out.objects[*i]),
+            ObjAt::Own(spec) => f(&mut spec.borrow_mut()),
+        }
+    }
+}
+
+impl mlua::UserData for ObjRef {
+    fn add_methods<M: mlua::UserDataMethods<Self>>(m: &mut M) {
+        m.add_method("totable", |lua, this, ()| {
+            let t = lua.create_table()?;
+            let (pos, what) = this.with(|s| (s.pos, s.what.clone()));
+            let p = pos.unwrap_or(Pos::new(0, 0));
+            t.set("ox", p.x)?;
+            t.set("oy", p.y)?;
+            if let Some(w) = what {
+                t.set("otyp_name", w)?;
+            }
+            Ok(t)
+        });
+        m.add_method("class", |lua, this, ()| {
+            let t = lua.create_table()?;
+            let what = this.with(|s| s.what.clone()).unwrap_or_default().to_lowercase();
+            if let Some(m) = this.st.borrow().materials.get(&what) {
+                t.set("material", m.clone())?;
+            }
+            Ok(t)
+        });
+        m.add_method("addcontent", |_, this, other: mlua::AnyUserData| {
+            let item = other.borrow::<ObjRef>()?.with(|s| s.clone());
+            this.with(|s| s.extra.push(item));
+            Ok(())
+        });
+        m.add_method("start_timer", |_, this, (name, when): (String, i32)| {
+            if name == "zombify-mon" {
+                this.with(|s| s.zombify = Some(when));
+            }
+            Ok(())
+        });
+        m.add_method("stop_timer", |_, _, _: MultiValue| Ok(()));
+    }
 }
 
 fn trap_spec(st: &St, v: Vec<Value>) {
@@ -957,13 +1347,28 @@ fn trap_spec(st: &St, v: Vec<Value>) {
         Some(Value::Table(t)) => (tstr(t, "type"), table_coord(t)),
         _ => (None, None),
     };
+    let (seen, spider, dest) = match v.first() {
+        Some(Value::Table(t)) => (
+            tbool(t, "seen").unwrap_or(false),
+            tbool(t, "spider_on_web").unwrap_or(false),
+            t.get::<Value>("teledest").ok().as_ref().and_then(coord_of).map(|(x, y)| s.abs(x, y)),
+        ),
+        _ => (false, false, None),
+    };
     let pos = pos.map(|(x, y)| s.abs(x, y));
     let area = s.area();
     if let (Some(k), Some(p)) = (kind.as_deref().and_then(TrapKind::from_name), pos) {
         s.level.add_trap(k, p);
+        if let Some(t) = s.level.trap_at_mut(p) {
+            t.seen |= seen;
+            t.dest = dest;
+        }
+        if spider && k == TrapKind::Web {
+            s.out.monsters.push(MonsterSpec { what: Some("giant spider".into()), pos: Some(p), ..Default::default() });
+        }
         return;
     }
-    s.out.traps.push(TrapSpec { kind, pos, area });
+    s.out.traps.push(TrapSpec { kind, pos, area, seen, dest, spider });
 }
 
 fn gold_spec(st: &St, v: Vec<Value>) {
@@ -1015,8 +1420,12 @@ fn install(lua: &Lua, st: &St, hero: &HeroInfo, key: LevelKey) -> mlua::Result<(
     des_fn!("wallify", |_: &Lua, s: &St, _v| -> mlua::Result<()> { s.borrow_mut().level.fix_walls(); Ok(()) });
     des_fn!("mazewalk", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_mazewalk(s, v); Ok(()) });
     des_fn!("drawbridge", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_drawbridge(s, v); Ok(()) });
+    des_fn!("teleport_region", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_teleport_region(s, v); Ok(()) });
+    des_fn!("exclusion", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_exclusion(s, v); Ok(()) });
+    des_fn!("non_passwall", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_non_passwall(s, v); Ok(()) });
+    des_fn!("gas_cloud", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_gas_cloud(s, v); Ok(()) });
     des_fn!("monster", |_: &Lua, s: &St, v| monster_spec(s, v));
-    des_fn!("object", |_: &Lua, s: &St, v| object_spec(s, v));
+    des_fn!("object", |lua: &Lua, s: &St, v| object_spec(lua, s, v));
     des_fn!("trap", |_: &Lua, s: &St, v| -> mlua::Result<()> { trap_spec(s, v); Ok(()) });
     des_fn!("gold", |_: &Lua, s: &St, v| -> mlua::Result<()> { gold_spec(s, v); Ok(()) });
     des_fn!("message", |_: &Lua, s: &St, v: Vec<Value>| -> mlua::Result<()> {
@@ -1044,8 +1453,21 @@ fn install(lua: &Lua, st: &St, hero: &HeroInfo, key: LevelKey) -> mlua::Result<(
     let depth = st.borrow().depth;
     nh.set("level_difficulty", lua.create_function(move |_, ()| Ok(depth))?)?;
     nh.set("is_genocided", lua.create_function(|_, _: Value| Ok(false))?)?;
-    nh.set("debug_themerm", lua.create_function(|_, _: MultiValue| Ok(false))?)?;
+    let (room, fill) = (hero.theme_room.clone(), hero.theme_fill.clone());
+    nh.set("debug_themerm", lua.create_function(move |_, fill_wanted: Option<bool>| Ok(if fill_wanted.unwrap_or(false) { fill.clone() } else { room.clone() }))?)?;
     nh.set("eckey", lua.create_function(|_, _: MultiValue| Ok(String::new()))?)?;
+    let s = st.clone();
+    nh.set(
+        "start_timer_at",
+        lua.create_function(move |_, (x, y, name, when): (i32, i32, String, i32)| {
+            let mut s = s.borrow_mut();
+            if name == "melt-ice" {
+                let p = s.abs(x, y);
+                s.out.ice_timers.push((p, when));
+            }
+            Ok(())
+        })?,
+    )?;
     let s = st.clone();
     nh.set(
         "pline",
@@ -1087,7 +1509,16 @@ fn install(lua: &Lua, st: &St, hero: &HeroInfo, key: LevelKey) -> mlua::Result<(
     u.set("ualignbase", base)?;
     lua.globals().set("u", u)?;
 
-    lua.globals().set("obj", noop_table(lua)?)?;
+    let obj = noop_table(lua)?;
+    let s = st.clone();
+    obj.set(
+        "new",
+        lua.create_function(move |lua, name: String| {
+            let spec = ObjectSpec { what: Some(name), ..Default::default() };
+            lua.create_userdata(ObjRef { st: s.clone(), at: ObjAt::Own(RefCell::new(spec)) })
+        })?,
+    )?;
+    lua.globals().set("obj", obj)?;
     selection::install(lua, st)
 }
 
@@ -1096,25 +1527,109 @@ fn install(lua: &Lua, st: &St, hero: &HeroInfo, key: LevelKey) -> mlua::Result<(
 pub(crate) fn build(dat: &Path, name: &str, key: LevelKey, depth: i32, rng: Rng, hero: &HeroInfo) -> Result<(Level, Built, Rng), String> {
     let path = dat.join(format!("{name}.lua"));
     let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let lib = std::fs::read_to_string(dat.join("nhlib.lua")).unwrap_or_default();
-    let st: St = Rc::new(RefCell::new(State {
-        level: Level::new(key),
-        rng,
-        depth,
-        map_origin: Pos::new(0, 0),
-        frame: None,
-        room_stack: Vec::new(),
-        subrooms: Vec::new(),
-        collect: Vec::new(),
-        out: Built::default(),
-    }));
-    let lua = Lua::new();
-    install(&lua, &st, hero, key).map_err(|e| e.to_string())?;
-    lua.load(&lib).set_name("nhlib.lua").exec().map_err(|e| format!("nhlib.lua: {e}"))?;
+    let (lua, st) = new_session(dat, key, depth, rng, hero, false)?;
     lua.load(&source).set_name(format!("{name}.lua")).exec().map_err(|e| format!("{name}.lua: {e}"))?;
     drop(lua);
     let state = Rc::try_unwrap(st).map_err(|_| "level script state still shared".to_string())?.into_inner();
     let mut level = state.level;
     level.special = Some(name.to_string());
     Ok((level, state.out, state.rng))
+}
+
+fn new_session(dat: &Path, key: LevelKey, depth: i32, rng: Rng, hero: &HeroInfo, themed: bool) -> Result<(Lua, St), String> {
+    let lib = std::fs::read_to_string(dat.join("nhlib.lua")).unwrap_or_default();
+    let st: St = Rc::new(RefCell::new(State {
+        level: Level::new(key),
+        rng,
+        depth,
+        // Unanchored coordinates start one column in (`reset_xystart_size()`).
+        map_origin: Pos::new(i32::from(themed), 0),
+        frame: None,
+        room_stack: Vec::new(),
+        subrooms: Vec::new(),
+        collect: Vec::new(),
+        out: Built::default(),
+        themed,
+        failed: false,
+        rects: rooms::Rects::default(),
+        materials: hero.materials.clone(),
+    }));
+    let lua = Lua::new();
+    install(&lua, &st, hero, key).map_err(|e| e.to_string())?;
+    lua.load(&lib).set_name("nhlib.lua").exec().map_err(|e| format!("nhlib.lua: {e}"))?;
+    Ok((lua, st))
+}
+
+/// A dungeon's themed-room script (`dat/themerms.lua`), kept loaded while
+/// one ordinary level is made: it makes the rooms, then gets a last look
+/// once the level is stocked (`post_level_generate()`).
+pub(crate) struct Themes {
+    lua: Lua,
+    st: St,
+}
+
+impl Themes {
+    pub fn load(dat: &Path, file: &str, key: LevelKey, depth: i32, rng: Rng, hero: &HeroInfo) -> Result<Themes, String> {
+        let source = std::fs::read_to_string(dat.join(file)).map_err(|e| format!("{file}: {e}"))?;
+        let (lua, st) = new_session(dat, key, depth, rng, hero, true)?;
+        lua.load(&source).set_name(file).exec().map_err(|e| format!("{file}: {e}"))?;
+        Ok(Themes { lua, st })
+    }
+
+    fn call(&self, name: &str) -> Result<(), String> {
+        self.st.borrow_mut().failed = false;
+        match self.lua.globals().get::<Value>(name) {
+            Ok(Value::Function(f)) => f.call::<()>(()).map_err(|e| format!("{name}: {e}")),
+            _ => Ok(()),
+        }
+    }
+
+    /// `makerooms()`: themed rooms until the free rectangles run out or
+    /// placing them keeps failing.
+    pub fn make_rooms(&self) -> Result<(), String> {
+        self.call("pre_themerooms_generate")?;
+        let mut tries = 0;
+        for _ in 0..500 {
+            let (rooms, any_left) = {
+                let s = self.st.borrow();
+                (s.level.rooms.iter().filter(|r| r.parent.is_none()).count(), s.rects.any_left())
+            };
+            if rooms >= rooms::MAX_ROOMS - 1 || !any_left {
+                break;
+            }
+            self.call("themerooms_generate")?;
+            if self.st.borrow().failed {
+                tries += 1;
+                if tries > 10 || rooms >= rooms::MAX_ROOMS / 6 {
+                    break;
+                }
+            }
+        }
+        self.call("post_themerooms_generate")
+    }
+
+    /// The rooms made so far, with what the scripts asked for, and the
+    /// random generator to carry on with.
+    pub fn take(&self) -> (Level, Built, Rng) {
+        let mut s = self.st.borrow_mut();
+        let key = s.level.key;
+        let level = std::mem::replace(&mut s.level, Level::new(key));
+        let rng = std::mem::replace(&mut s.rng, Rng::new(0));
+        (level, std::mem::take(&mut s.out), rng)
+    }
+
+    /// `post_level_generate()` on the finished level.
+    pub fn post_level_generate(&self, level: Level, rng: Rng) -> Result<(Level, Built, Rng), String> {
+        {
+            let mut s = self.st.borrow_mut();
+            s.level = level;
+            s.rng = rng;
+            s.map_origin = Pos::new(1, 0);
+            s.frame = None;
+            s.room_stack.clear();
+        }
+        let r = self.call("post_level_generate");
+        let out = self.take();
+        r.map(|_| out)
+    }
 }

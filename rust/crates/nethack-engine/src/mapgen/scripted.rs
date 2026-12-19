@@ -9,12 +9,46 @@ use crate::gen::MakeOpts;
 use crate::geom::Pos;
 use crate::ids::ObjectId;
 use crate::lua::levels::{self, Built, HeroInfo, LevRegion, MonsterSpec, ObjectSpec, Rect};
-use crate::world::{Level, LevelKey, LinkKind, RoomKind, Stairway, Terrain, TrapKind};
+use crate::world::{Level, LevelKey, LevelTimer, LevelTimerKind, LinkKind, RoomKind, Stairway, Terrain, TrapKind};
 
 impl Game {
     /// The script for `key`: its special level, or its dungeon's filler.
     fn level_script(&self, key: LevelKey) -> Option<String> {
         self.w.dungeon.special(key).map(str::to_string).or_else(|| self.w.dungeon.info(key.dungeon).and_then(|d| d.fill.clone()))
+    }
+
+    /// What level scripts may ask about the hero and the object catalog.
+    pub(crate) fn script_hero(&self) -> HeroInfo {
+        let role = &self.cat.roles[self.w.hero.role];
+        let mut materials = std::collections::HashMap::new();
+        for def in &self.cat.objects {
+            let Some(name) = def.name.as_deref().map(str::to_lowercase) else { continue };
+            let m = format!("{:?}", def.material).to_lowercase();
+            let prefix = match def.class {
+                ObjectClass::Scroll => Some("scroll"),
+                ObjectClass::Ring => Some("ring"),
+                ObjectClass::Wand => Some("wand"),
+                ObjectClass::Potion => Some("potion"),
+                ObjectClass::Spbook => Some("spellbook"),
+                ObjectClass::Amulet if !name.starts_with("amulet") => Some("amulet"),
+                _ => None,
+            };
+            if let Some(p) = prefix {
+                materials.insert(format!("{p} of {name}"), m.clone());
+            }
+            materials.insert(name, m);
+        }
+        HeroInfo {
+            role: role.name.clone(),
+            race: self.cat.races[self.w.hero.race].noun.clone(),
+            female: self.w.hero.gender == crate::hero::Gender::Female,
+            alignment: self.w.hero.alignment.value(),
+            level: self.w.hero.xlevel,
+            turn: self.w.turn,
+            materials: std::rc::Rc::new(materials),
+            theme_room: self.w.flags.theme_room.clone().filter(|_| self.w.flags.wizard_mode),
+            theme_fill: self.w.flags.theme_fill.clone().filter(|_| self.w.flags.wizard_mode),
+        }
     }
 
     /// Build `key` from its script. False if there is none or it failed,
@@ -24,15 +58,7 @@ impl Game {
         if !dat.join(format!("{name}.lua")).exists() {
             return false;
         }
-        let role = &self.cat.roles[self.w.hero.role];
-        let hero = HeroInfo {
-            role: role.name.clone(),
-            race: self.cat.races[self.w.hero.race].noun.clone(),
-            female: self.w.hero.gender == crate::hero::Gender::Female,
-            alignment: self.w.hero.alignment.value(),
-            level: self.w.hero.xlevel,
-            turn: self.w.turn,
-        };
+        let hero = self.script_hero();
         let depth = self.w.dungeon.depth(key);
         match levels::build(&dat, &name, key, depth, self.w.rng.clone(), &hero) {
             Ok((level, built, rng)) => {
@@ -68,6 +94,17 @@ impl Game {
         let (saved_level, saved_pos) = (self.w.hero.level, self.w.hero.pos);
         self.w.hero.level = key;
         self.w.hero.pos = Pos::new(0, 0);
+        self.apply_built(&built);
+        if built.premapped {
+            self.reveal_level_map();
+        }
+        self.w.hero.level = saved_level;
+        self.w.hero.pos = saved_pos;
+    }
+
+    /// Make what a script asked for on the level the hero is (being put)
+    /// on: special room contents, traps, objects, monsters, gold, timers.
+    pub(crate) fn apply_built(&mut self, built: &Built) {
         for sr in &built.special_rooms {
             let Some(r) = self.lvl().rooms.iter().position(|r| r.lx == sr.at.x && r.ly == sr.at.y) else { continue };
             self.lvl_mut().rooms[r].kind = sr.kind;
@@ -101,20 +138,35 @@ impl Game {
             let Some(p) = t.pos.or_else(|| self.spec_spot(t.area, |l, p| l.terrain(p).is_floor() && l.trap_at(p).is_none() && l.stair_at(p).is_none())) else {
                 continue;
             };
-            match t.kind.as_deref().and_then(TrapKind::from_name) {
+            let kind = t.kind.as_deref().and_then(TrapKind::from_name);
+            match kind {
                 Some(k) => self.lvl_mut().add_trap(k, p),
                 None => self.make_random_trap(p),
             }
-        }
-        for o in &built.objects {
-            if o.buried {
-                continue;
+            if let Some(trap) = self.lvl_mut().trap_at_mut(p) {
+                trap.seen |= t.seen;
+                trap.dest = t.dest;
             }
+            if t.spider && kind == Some(TrapKind::Web) {
+                self.monster_from_spec(&MonsterSpec { what: Some("giant spider".into()), pos: Some(p), ..Default::default() });
+            }
+        }
+        let turn = self.w.turn;
+        for o in &built.objects {
             let Some(id) = self.object_from_spec(o) else { continue };
             let spot = o.pos.or_else(|| self.spec_spot(o.area, |l, p| l.terrain(p).is_walkable() && !l.terrain(p).is_liquid()));
-            match spot {
-                Some(p) => self.place_here(id, p),
-                None => self.destroy_object(id),
+            let Some(p) = spot else {
+                self.destroy_object(id);
+                continue;
+            };
+            if o.buried {
+                self.bury_object(id, p);
+            } else {
+                self.place_here(id, p);
+            }
+            if let Some(t) = o.zombify {
+                let at = turn + t.max(1) as u64;
+                self.lvl_mut().timers.push(LevelTimer { turn: at, kind: LevelTimerKind::Zombify(id) });
             }
         }
         for m in &built.monsters {
@@ -125,11 +177,10 @@ impl Game {
             let amount = g.amount.unwrap_or_else(|| self.random_gold_amount());
             self.make_gold_at(p, amount);
         }
-        if built.premapped {
-            self.reveal_level_map();
+        for (p, t) in &built.ice_timers {
+            let at = turn + (*t).max(1) as u64;
+            self.lvl_mut().timers.push(LevelTimer { turn: at, kind: LevelTimerKind::MeltIce(*p) });
         }
-        self.w.hero.level = saved_level;
-        self.w.hero.pos = saved_pos;
     }
 
     /// A random square in `area` (or anywhere) that satisfies `ok`.
@@ -235,7 +286,11 @@ impl Game {
         match buc {
             Some(Some(b)) => o.buc = b,
             Some(None) if spec.buc.as_deref() == Some("not-cursed") && o.buc == Buc::Cursed => o.buc = Buc::Uncursed,
+            Some(None) if spec.buc.as_deref() == Some("not-blessed") && o.buc == Buc::Blessed => o.buc = Buc::Uncursed,
             _ => {}
+        }
+        if let Some(l) = spec.lit {
+            o.lit = l;
         }
         if let Some(spe) = spec.spe {
             o.spe = spe;
@@ -265,6 +320,11 @@ impl Game {
                 }
             }
         }
+        for c in &spec.extra {
+            if let Some(inner) = self.object_from_spec(c) {
+                self.put_in_container(inner, id);
+            }
+        }
         Some(id)
     }
 
@@ -287,7 +347,7 @@ impl Game {
         let mut rng = self.w.rng.clone();
         let spot = |level: &Level, rng: &mut crate::rng::Rng, kinds: &[&str]| -> Option<Pos> {
             let free = |p: Pos| level.terrain(p).is_floor() && level.stair_at(p).is_none() && level.trap_at(p).is_none();
-            for r in regions.iter().filter(|r| kinds.contains(&r.kind.as_str())) {
+            for r in regions.iter().filter(|r| kinds.contains(&r.kind.as_str()) && r.name.is_none()) {
                 let cells: Vec<Pos> = r.area.cells().filter(|p| p.is_ok() && free(*p) && !r.exclude.is_some_and(|x| x.contains(*p))).collect();
                 if let Some(&p) = rng.choose(&cells) {
                     return Some(p);
@@ -343,6 +403,19 @@ impl Game {
             if let Some(p) = spot(level, &mut rng, &["branch", "portal"]) {
                 level.add_trap(TrapKind::MagicPortal, p);
                 level.branch = Some((p, b.from));
+            }
+        }
+        // `LR_PORTAL` regions with a level name (the fake Wizard's Towers).
+        for r in regions.iter().filter(|r| r.kind == "portal") {
+            let Some(dest) = r.name.as_deref().and_then(|n| d.find_special(n)) else { continue };
+            let cells: Vec<Pos> = r
+                .area
+                .cells()
+                .filter(|p| p.is_ok() && level.terrain(*p).is_walkable() && level.stair_at(*p).is_none() && !r.exclude.is_some_and(|x| x.contains(*p)))
+                .collect();
+            if let Some(&p) = rng.choose(&cells) {
+                level.add_trap(TrapKind::MagicPortal, p);
+                level.portals.push((p, dest));
             }
         }
         self.w.rng = rng;

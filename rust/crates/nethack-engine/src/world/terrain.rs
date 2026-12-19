@@ -63,6 +63,8 @@ pub enum Terrain {
     Ice,
     /// Open drawbridge span; treated as floor.
     Drawbridge,
+    /// The raised drawbridge itself, standing in the castle wall (`DBWALL`).
+    DrawbridgeWall,
     Air,
     Cloud,
 }
@@ -74,7 +76,7 @@ impl Terrain {
 
     /// Rock or wall: nothing passes without digging or phasing.
     pub fn is_solid(self) -> bool {
-        matches!(self, Terrain::Stone | Terrain::Wall(_) | Terrain::SecretDoor | Terrain::SecretCorridor | Terrain::Tree)
+        matches!(self, Terrain::Stone | Terrain::Wall(_) | Terrain::SecretDoor | Terrain::SecretCorridor | Terrain::Tree | Terrain::DrawbridgeWall)
     }
 
     pub fn is_liquid(self) -> bool {
@@ -139,6 +141,7 @@ impl Terrain {
             Terrain::Altar => "altar",
             Terrain::Ice => "ice",
             Terrain::Drawbridge => "lowered drawbridge",
+            Terrain::DrawbridgeWall => "raised drawbridge",
             Terrain::Air => "air",
             Terrain::Cloud => "cloud",
         }

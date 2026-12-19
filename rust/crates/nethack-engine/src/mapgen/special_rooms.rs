@@ -33,6 +33,12 @@ impl Game {
         self.lvl().stairs.iter().any(|s| r.contains(s.pos))
     }
 
+    /// An `OROOM`: themed rooms and subrooms never change type.
+    fn convertible(&self, room: usize) -> bool {
+        let r = &self.lvl().rooms[room];
+        r.kind == RoomKind::Ordinary && !r.themed && r.parent.is_none()
+    }
+
     /// `pick_room()`.
     fn pick_special_room(&mut self, strict: bool) -> Option<usize> {
         let n = self.lvl().rooms.len();
@@ -42,7 +48,7 @@ impl Game {
         let start = self.rng().rn2(n as i32) as usize;
         for i in 0..n {
             let r = (start + i) % n;
-            if self.lvl().rooms[r].kind != RoomKind::Ordinary {
+            if !self.convertible(r) {
                 continue;
             }
             if self.room_has_stairs(r) && (strict || self.rng().rn2(3) != 0) {
@@ -103,8 +109,7 @@ impl Game {
     fn make_random_shop(&mut self) {
         let candidates: Vec<usize> = (0..self.lvl().rooms.len())
             .filter(|r| {
-                let room = &self.lvl().rooms[*r];
-                room.kind == RoomKind::Ordinary && room.doors.len() == 1 && !self.room_has_stairs(*r)
+                self.convertible(*r) && self.lvl().rooms[*r].doors.len() == 1 && !self.room_has_stairs(*r)
             })
             .collect();
         let Some(&room) = self.rng().choose(&candidates) else { return };
@@ -242,7 +247,7 @@ impl Game {
                 return;
             }
             let ri = self.rng().rn2(n as i32) as usize;
-            if self.lvl().rooms[ri].kind != RoomKind::Ordinary || self.room_has_stairs(ri) {
+            if !self.convertible(ri) || self.room_has_stairs(ri) {
                 continue;
             }
             self.lvl_mut().rooms[ri].kind = RoomKind::Swamp;

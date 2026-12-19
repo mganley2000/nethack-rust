@@ -13,6 +13,7 @@ mod shops_rooms;
 mod skills;
 mod soak;
 mod space_hero;
+mod themed;
 mod tins_engraving;
 mod verbs;
 mod world;

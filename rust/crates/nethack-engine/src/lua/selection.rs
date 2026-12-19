@@ -357,13 +357,9 @@ pub(super) fn install(lua: &Lua, st: &Rc<RefCell<State>>) -> mlua::Result<()> {
         "room",
         lua.create_function(move |lua, ()| {
             let mut out = Sel::new(&s);
-            let rect = s.borrow().room_rect();
-            if let Some((a, b)) = rect {
-                for y in a.y..=b.y {
-                    for x in a.x..=b.x {
-                        out.set(Pos::new(x, y), true);
-                    }
-                }
+            let cells = s.borrow().room_cells();
+            for p in cells {
+                out.set(p, true);
             }
             lua.create_userdata(out)
         })?,
@@ -375,7 +371,14 @@ pub(super) fn install(lua: &Lua, st: &Rc<RefCell<State>>) -> mlua::Result<()> {
     t.set("set", lua.create_function(sel_set)?)?;
     t.set("get", lua.create_function(sel_get)?)?;
     t.set("numpoints", lua.create_function(sel_numpoints)?)?;
-    t.set("negate", lua.create_function(sel_negate)?)?;
+    let s = st.clone();
+    t.set(
+        "negate",
+        lua.create_function(move |lua, ud: Option<AnyUserData>| match ud {
+            Some(ud) => sel_negate(lua, ud),
+            None => lua.create_userdata(Sel::new(&s).negated()),
+        })?,
+    )?;
     t.set("clone", lua.create_function(sel_clone)?)?;
     t.set("percentage", lua.create_function(sel_percentage)?)?;
     t.set("rndcoord", lua.create_function(sel_rndcoord)?)?;

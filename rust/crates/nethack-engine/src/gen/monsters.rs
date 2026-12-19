@@ -208,7 +208,7 @@ impl Game {
             return d.has(MonFlag::Swim) || d.has(MonFlag::Fly) || d.has(MonFlag::Amphibious);
         }
         if t.is_solid() {
-            return d.has(MonFlag::WallWalk);
+            return d.has(MonFlag::WallWalk) && !self.lvl().cells.get(pos).is_some_and(|c| c.nopasswall);
         }
         t.is_walkable()
     }
@@ -224,7 +224,7 @@ impl Game {
                 let hero = self.w.hero.pos;
                 let vision = self.vision.clone();
                 let level = self.lvl().clone();
-                let ok = |p: Pos| level.is_empty_floor(p) && p != hero && !vision[p];
+                let ok = |p: Pos| level.is_empty_floor(p) && p != hero && !vision[p] && !level.is_excluded(crate::world::ExclusionKind::MonsterGeneration, p);
                 let mut rng = self.w.rng.clone();
                 let p = level.random_pos(&mut rng, ok);
                 self.w.rng = rng;

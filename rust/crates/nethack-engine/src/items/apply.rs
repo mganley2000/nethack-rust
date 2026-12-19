@@ -43,6 +43,7 @@ impl Game {
                 Act::Took
             }
             "MAGIC_WHISTLE" => self.magic_whistle(id),
+            k if super::music::INSTRUMENTS.contains(&k) => self.play_instrument(id),
             k if DIGGERS.contains(&k) => match aim {
                 None => Act::Ask(Prompt { text: "In what direction do you want to dig?".into(), kind: PromptKind::Direction { vertical: true } }),
                 Some(a) => self.start_digging(id, a),
@@ -260,6 +261,7 @@ impl Game {
                     t.seen = true;
                 }
                 self.msg("You dig a pit in the floor.");
+                self.unearth_objects(target);
             }
             return false;
         }

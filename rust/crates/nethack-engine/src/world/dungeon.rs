@@ -40,6 +40,9 @@ pub struct DungeonSpec {
     pub flags: Vec<String>,
     pub lvlfill: Option<String>,
     pub protofile: Option<String>,
+    /// Script whose `themerooms_generate()` makes this dungeon's rooms.
+    #[serde(default)]
+    pub themerooms: Option<String>,
     pub levels: Vec<LevelSpec>,
     pub branches: Vec<BranchSpec>,
 }
@@ -103,6 +106,8 @@ pub struct DungeonInfo {
     pub hellish: bool,
     pub fill: Option<String>,
     pub protofile: Option<String>,
+    #[serde(default)]
+    pub themerooms: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -132,6 +137,7 @@ impl Dungeon {
                     hellish: s.flags.iter().any(|f| f == "hellish"),
                     fill: s.lvlfill.clone(),
                     protofile: s.protofile.clone(),
+                    themerooms: s.themerooms.clone(),
                 }
             })
             .collect();

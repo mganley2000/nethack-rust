@@ -15,7 +15,7 @@ const MAX_CLOUD_SIZE: usize = 150;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GasCloud {
     pub cells: Vec<Pos>,
-    /// Turns left (`ttl`).
+    /// Turns left (`ttl`); negative never runs out.
     pub ttl: i32,
     /// Damage per turn to those inside; 0 for harmless steam.
     pub damage: i32,
@@ -96,6 +96,9 @@ impl crate::game::Game {
         let mut changed = false;
         let mut clouds = std::mem::take(&mut self.lvl_mut().clouds);
         clouds.retain_mut(|c| {
+            if c.ttl < 0 {
+                return true;
+            }
             c.ttl -= 1;
             if c.ttl > 0 {
                 return true;
