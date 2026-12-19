@@ -83,6 +83,24 @@ pub fn parse_dungeon_specs(source: &str) -> Result<Vec<DungeonSpec>, String> {
     Ok(out)
 }
 
+/// One message of `dat/quest.lua`: the role's own text, else the common
+/// one, following `msg_fallbacks`.
+pub(crate) fn quest_text(dat: &Path, role_code: &str, id: &str) -> Option<String> {
+    let source = std::fs::read_to_string(dat.join("quest.lua")).ok()?;
+    let lua = Lua::new();
+    lua.load(&source).set_name("quest.lua").exec().ok()?;
+    let root: Table = lua.globals().get("questtext").ok()?;
+    let lookup = |section: &str, key: &str| -> Option<String> {
+        let sec: Table = root.get(section).ok()?;
+        let msg: Table = sec.get(key).ok()?;
+        msg.get::<Option<String>>("text").ok().flatten()
+    };
+    let fallback = root.get::<Table>("msg_fallbacks").ok().and_then(|f| f.get::<Option<String>>(id).ok().flatten());
+    lookup(role_code, id)
+        .or_else(|| lookup("common", id))
+        .or_else(|| fallback.as_deref().and_then(|f| lookup(role_code, f).or_else(|| lookup("common", f))))
+}
+
 /// Load `dungeon.lua` from NetHack's `dat/` directory.
 pub fn load_dungeon_specs(dat: &Path) -> Result<Vec<DungeonSpec>, String> {
     let path = dat.join("dungeon.lua");

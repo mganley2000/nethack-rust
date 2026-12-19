@@ -369,6 +369,10 @@ impl Game {
             self.msg("You are floating high above the stairs.");
             return Act::Free;
         }
+        if !up && self.quest_blocks_descent() {
+            self.msg("A mysterious force prevents you from descending.");
+            return Act::Free;
+        }
         if up && self.encumbrance() > 2 {
             self.msg("Your load is too heavy to climb the stairs.");
             return Act::Free;
@@ -454,6 +458,9 @@ impl Game {
             if let Some(m) = message {
                 self.msg(m);
             }
+        }
+        if let Some(special) = self.level(dest).and_then(|l| l.special.clone()) {
+            self.quest_level_arrival(&special, first_visit);
         }
         self.w.deepest = self.w.deepest.max(self.depth());
         self.update_vision();

@@ -47,6 +47,7 @@ impl Game {
             let held = self.give_hero(id);
             self.print_inventory_line(held);
             self.encumbrance_message(before);
+            self.quest_event_artifact();
             took = true;
         }
         if took {

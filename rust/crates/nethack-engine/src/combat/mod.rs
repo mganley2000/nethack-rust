@@ -196,6 +196,7 @@ impl Game {
         h.pw += pw;
         let lvl = h.xlevel;
         self.msg(format!("Welcome to experience level {lvl}."));
+        self.quest_calls();
     }
 
     /// `corpse_chance()`.
@@ -245,6 +246,9 @@ impl Game {
         }
         self.event(GameEvent::Killed { victim: Actor::Monster(id), pos: m.pos });
         self.delete_monster(id, true);
+        if matches!(m.role, crate::entity::MonsterRole::QuestNemesis) {
+            self.quest_event_nemesis_killed();
+        }
         let (key, pos) = (m.level, m.pos);
         if key == self.here() {
             if self.leaves_corpse(m.kind) {

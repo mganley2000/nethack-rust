@@ -70,6 +70,8 @@ pub struct GameFlags {
     pub oracle_major: bool,
     #[serde(default)]
     pub quest_rejections: u8,
+    #[serde(default)]
+    pub quest_met_leader: bool,
     /// Level scripts that failed and fell back to ordinary generation.
     #[serde(default)]
     pub script_errors: Vec<String>,

@@ -117,3 +117,70 @@ fn quest_portal_leads_home_to_the_leader() {
     assert!(leader.is_some_and(|(_, m)| m.peaceful), "the Norn waits at home");
     assert!(home.branch.is_some(), "a portal back");
 }
+
+#[test]
+fn the_quest_from_portal_to_bell() {
+    let Some(mut g) = vanilla(6, "Valkyrie") else { return };
+    let quest = g.w.dungeon.dungeon_named("The Quest").unwrap();
+    let portal = g.w.dungeon.branches.iter().find(|b| b.to.dungeon == quest).unwrap().clone();
+    g.ensure_level(portal.from);
+    // Arrive through the portal.
+    let from = portal.from;
+    g.w.hero.level = from;
+    g.change_level(portal.to, crate::action::Arrival::Portal { from });
+    assert_eq!(g.here(), portal.to);
+    let arrival = g.message_log().iter().find(|m| m.starts_with("You materialize at the base of a snowy hill.")).cloned();
+    let arrival = arrival.expect("the Valkyrie firsttime text from quest.lua");
+    assert!(arrival.contains(&g.cat.roles[g.hero().role].homebase), "{arrival}");
+    assert!(!arrival.contains('%'), "codes are expanded: {arrival}");
+    // Too weak: rejected and sent back through the portal.
+    let leader = g.w.monsters.iter().find(|(_, m)| m.level == portal.to && matches!(m.role, MonsterRole::QuestLeader)).map(|(id, _)| id).unwrap();
+    let spot = g.free_spot_near(g.mon(leader).unwrap().pos).unwrap();
+    g.w.hero.pos = spot;
+    g.update_vision();
+    let dir = spot.dir_to(g.mon(leader).unwrap().pos).unwrap();
+    submit(&mut g, Command::Chat(Some(dir)));
+    assert_eq!(g.hero().quest, crate::hero::QuestStatus::Rejected);
+    assert_eq!(g.here(), portal.from, "expelled to the Dungeons of Doom");
+    // Ready now: assigned, and the stairs down open.
+    g.change_level(portal.to, crate::action::Arrival::Portal { from: portal.from });
+    let spot = g.free_spot_near(g.mon(leader).unwrap().pos).unwrap();
+    g.w.hero.pos = spot;
+    g.update_vision();
+    g.w.hero.xlevel = 14;
+    g.w.hero.alignment_record = 20;
+    let dir = spot.dir_to(g.mon(leader).unwrap().pos).unwrap();
+    submit(&mut g, Command::Chat(Some(dir)));
+    assert_eq!(g.hero().quest, crate::hero::QuestStatus::Assigned);
+    // The goal level holds the Orb of Fate.
+    let goal = g.w.dungeon.find_special("Val-goal").unwrap();
+    g.ensure_level(goal);
+    let orb = g.cat.artifact_id("ORB_OF_FATE").unwrap();
+    let on_goal = g.w.objects.iter().any(|(_, o)| o.artifact == Some(orb) && o.floor_pos().is_some_and(|(k, _)| k == goal));
+    assert!(on_goal, "the artifact waits on the goal level");
+    // Bring it home.
+    let (id, _) = g.w.objects.iter().find(|(_, o)| o.artifact == Some(orb)).unwrap();
+    g.give_hero(id);
+    g.quest_event_artifact();
+    assert_eq!(g.hero().quest, crate::hero::QuestStatus::ArtifactHeld);
+    g.w.hero.pos = spot;
+    submit(&mut g, Command::Chat(Some(dir)));
+    assert_eq!(g.hero().quest, crate::hero::QuestStatus::Completed);
+    assert!(g.hero().inventory.iter().any(|o| g.is_kind(*o, "BELL_OF_OPENING")));
+}
+
+#[test]
+fn the_quest_home_stairs_need_the_assignment() {
+    let Some(mut g) = vanilla(6, "Valkyrie") else { return };
+    let quest = g.w.dungeon.dungeon_named("The Quest").unwrap();
+    let portal = g.w.dungeon.branches.iter().find(|b| b.to.dungeon == quest).unwrap().clone();
+    g.ensure_level(portal.from);
+    g.w.hero.level = portal.from;
+    g.change_level(portal.to, crate::action::Arrival::Portal { from: portal.from });
+    g.w.hero.pos = g.lvl().stair(false).unwrap().pos;
+    let out = submit(&mut g, Command::GoDown);
+    assert!(said(&out, "A mysterious force prevents you from descending."));
+    g.w.hero.quest = crate::hero::QuestStatus::Assigned;
+    submit(&mut g, Command::GoDown);
+    assert_ne!(g.here(), portal.to);
+}
