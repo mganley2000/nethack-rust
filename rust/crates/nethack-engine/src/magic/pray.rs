@@ -168,6 +168,7 @@ impl Game {
             "satisfied"
         };
         self.msg(format!("You feel that {god} is {mood}."));
+        self.bless_water_on_altar();
         let troubles = self.troubles();
         if record < 2 && troubles.is_empty() {
             self.w.hero.alignment_record += 1;

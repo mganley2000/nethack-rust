@@ -87,6 +87,7 @@ impl Game {
         self.w.hero.pos = to;
         self.w.hero.trapped = None;
         self.event(GameEvent::HeroMoved { from, to });
+        self.hero_crossed(from, to);
         self.update_vision();
         true
     }
@@ -226,12 +227,13 @@ impl Game {
         if m.is_tame() || m.is_shopkeeper() || def.generated(nethack_content::GenFlag::Unique) || def.has(nethack_content::MonFlag::Minion) {
             return false;
         }
+        let turn = self.w.turn;
         if let Some(m) = self.mon_mut(id) {
             m.tame = Some(10);
             m.peaceful = true;
             m.flee = 0;
             m.asleep = false;
-            m.pet_food_turn = 0;
+            m.pet_food_turn = turn + 1000;
         }
         true
     }

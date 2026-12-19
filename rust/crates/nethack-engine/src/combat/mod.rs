@@ -4,6 +4,7 @@
 
 mod mhitm;
 mod mhitu;
+mod ranged;
 mod throw;
 mod uhitm;
 
@@ -20,6 +21,8 @@ use crate::naming::an;
 pub(crate) enum Killer {
     Hero,
     Monster(MonsterId),
+    /// Traps, explosions, and the like: nobody gets the credit.
+    Trap,
 }
 
 impl Game {
@@ -234,8 +237,11 @@ impl Game {
                 }
                 self.gain_experience(exp);
             }
-            Killer::Monster(_) if seen => self.msg(format!("{} is killed!", crate::naming::capitalize(&name))),
-            Killer::Monster(_) => {}
+            Killer::Monster(_) | Killer::Trap if seen => self.msg(format!("{} is killed!", crate::naming::capitalize(&name))),
+            Killer::Monster(_) | Killer::Trap => {}
+        }
+        if let Killer::Monster(k) = by {
+            self.pet_grows_from_kill(k, id);
         }
         self.event(GameEvent::Killed { victim: Actor::Monster(id), pos: m.pos });
         self.delete_monster(id, true);
@@ -255,13 +261,8 @@ impl Game {
     /// true if it died.
     pub(crate) fn damage_monster(&mut self, id: MonsterId, dmg: i32, by: Killer) -> bool {
         self.wake_monster(id);
-        if by == Killer::Hero {
-            if let Some(m) = self.mon_mut(id) {
-                if m.peaceful && !m.is_tame() {
-                    m.peaceful = false;
-                    m.angered = true;
-                }
-            }
+        if by == Killer::Hero && self.mon(id).is_some_and(|m| m.peaceful && !m.is_tame()) {
+            self.anger(id);
         }
         let dead = match self.mon_mut(id) {
             Some(m) => {

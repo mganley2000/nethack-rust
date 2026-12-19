@@ -38,6 +38,17 @@ impl Game {
             if self.is_over() || self.mon(id).is_none() {
                 return;
             }
+            match a.at {
+                AttackType::Gaze => {
+                    self.monster_gazes(id, a);
+                    continue;
+                }
+                AttackType::Magic => {
+                    self.monster_casts(id, a);
+                    continue;
+                }
+                _ => {}
+            }
             let melee = matches!(
                 a.at,
                 AttackType::Claw

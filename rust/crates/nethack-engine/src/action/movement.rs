@@ -33,12 +33,17 @@ impl Game {
     /// `domove()`.
     pub(super) fn do_move(&mut self, dir: Dir, force_fight: bool) -> Act {
         if let Some((kind, turns)) = self.w.hero.trapped {
+            let (stuck, free) = match kind {
+                TrapKind::Pit | TrapKind::SpikedPit => ("You are still in a pit.", "You crawl to the edge of the pit."),
+                TrapKind::Web => ("You are stuck to the web.", "You disentangle yourself."),
+                _ => ("You cannot pull your foot out of the bear trap.", "You pull free from the bear trap."),
+            };
             if turns > 1 {
                 self.w.hero.trapped = Some((kind, turns - 1));
-                self.msg(format!("You are caught in {}.", crate::naming::an(kind.name())));
+                self.msg(stuck);
             } else {
                 self.w.hero.trapped = None;
-                self.msg(format!("You pull free from the {}.", kind.name()));
+                self.msg(free);
             }
             return Act::Took;
         }
@@ -64,7 +69,7 @@ impl Game {
         }
         self.w.hero.pos = to;
         self.event(GameEvent::HeroMoved { from, to });
-        self.after_hero_moved(to);
+        self.after_hero_moved(from, to);
         Act::Took
     }
 
@@ -200,7 +205,7 @@ impl Game {
             self.event(GameEvent::HeroMoved { from, to });
             self.event(GameEvent::MonsterMoved { id, from: to, to: from });
             self.msg(format!("You swap places with {}.", self.mon_nam(id)));
-            self.after_hero_moved(to);
+            self.after_hero_moved(from, to);
             return Act::Took;
         }
         if m.peaceful && !force_fight && !self.confirmed(Confirm::AttackPeaceful) && self.can_see_monster(id) {
@@ -210,16 +215,18 @@ impl Game {
         Act::Took
     }
 
-    /// Arrival effects of a step: portals, and noticing what lies here.
-    fn after_hero_moved(&mut self, at: Pos) {
-        if self.lvl().trap_at(at).is_some_and(|t| t.kind == TrapKind::MagicPortal) {
-            if let Some(dest) = self.portal_dest(at) {
-                self.msg("You feel dizzy for a moment, but the sensation passes.");
-                let from = self.here();
-                self.change_level(dest, Arrival::Portal { from });
+    /// Arrival effects of a step: shops and temples, traps, and noticing
+    /// what lies here.
+    fn after_hero_moved(&mut self, from: Pos, at: Pos) {
+        self.hero_crossed(from, at);
+        let level = self.here();
+        if self.lvl().trap_at(at).is_some() {
+            self.hero_trap(at);
+            if self.here() != level || self.w.hero.pos != at || self.is_over() {
                 return;
             }
         }
+        self.read_engraving_here();
         self.look_here(at);
     }
 
@@ -389,6 +396,7 @@ impl Game {
     /// `goto_level()`: move the hero, and adjacent pets (`keepdogs()`), to
     /// `dest`.
     pub(crate) fn change_level(&mut self, dest: LevelKey, how: Arrival) {
+        self.leaving_level_with_goods();
         let from = self.here();
         let hero = self.w.hero.pos;
         let followers: Vec<MonsterId> = self

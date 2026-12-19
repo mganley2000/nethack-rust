@@ -183,12 +183,12 @@ impl Game {
         if def.class == ObjectClass::Weapon || def.skill.is_some() {
             tmp += o.spe + def.oc1;
         }
-        if let Some(mm) = self.mon_mut(id) {
-            mm.asleep = false;
-            if mm.peaceful && !mm.is_tame() {
-                mm.peaceful = false;
-                mm.angered = true;
-            }
+        if self.object_is_class(obj, ObjectClass::Food) && self.tame_with_food(id, obj) {
+            return false;
+        }
+        self.wake_monster(id);
+        if m.peaceful && !m.is_tame() {
+            self.anger(id);
         }
         if self.object_is_class(obj, ObjectClass::Potion) {
             self.msg(format!("The {what} crashes on {name}'s head and breaks into shards."));

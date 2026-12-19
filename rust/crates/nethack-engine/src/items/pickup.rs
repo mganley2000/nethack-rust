@@ -42,6 +42,8 @@ impl Game {
                 break;
             }
             let before = self.encumbrance();
+            let price = self.sale_price(id);
+            self.picked_up_in_shop(id, price);
             let held = self.give_hero(id);
             self.print_inventory_line(held);
             self.encumbrance_message(before);
@@ -71,11 +73,17 @@ impl Game {
             self.msg(format!("{} is welded to your hand!", crate::naming::capitalize(&self.your_obj(id))));
             return Act::Free;
         }
+        if let Some(act) = self.drop_in_shop(id) {
+            return act;
+        }
         let before = self.encumbrance();
         let name = self.doname(id);
         let pos = self.w.hero.pos;
         self.place_here(id, pos);
         self.msg(format!("You drop {name}."));
+        if self.lvl().terrain(pos) == crate::world::Terrain::Altar {
+            self.drop_on_altar(id);
+        }
         self.encumbrance_message(before);
         Act::Took
     }

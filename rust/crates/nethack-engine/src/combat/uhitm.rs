@@ -1,5 +1,7 @@
 //! The hero hits a monster (`src/uhitm.c`).
 
+use nethack_content::AttackType;
+
 use super::Killer;
 use crate::event::{Actor, GameEvent};
 use crate::game::Game;
@@ -50,24 +52,43 @@ impl Game {
     /// Melee attack on an adjacent monster (`attack()` / `hmon()`).
     pub(crate) fn hero_melee(&mut self, id: MonsterId) {
         let Some(m) = self.mon(id).cloned() else { return };
+        let def = self.cat.monster(m.kind).clone();
         self.wake_monster(id);
-        if m.peaceful && !m.is_tame() {
+        self.wipe_engraving_here();
+        if m.is_tame() {
+            // abuse_dog(): hitting a pet wears its loyalty thin.
             if let Some(mm) = self.mon_mut(id) {
-                mm.peaceful = false;
-                mm.angered = true;
+                let t = mm.tame.unwrap_or(1) - 1;
+                if t <= 0 {
+                    mm.tame = None;
+                    mm.peaceful = false;
+                } else {
+                    mm.tame = Some(t);
+                }
             }
+        } else if m.peaceful {
+            self.anger(id);
             self.w.hero.alignment_record -= 1;
         }
         let name = self.mon_nam(id);
+        let bare = self.w.hero.equipment.weapon.is_none() && self.w.hero.equipment.gloves.is_none();
         let roll = self.rng().rnd(20);
         if self.hero_to_hit(id) <= roll {
             self.msg(format!("You miss {name}."));
             self.event(GameEvent::Attack { attacker: Actor::Hero, defender: Actor::Monster(id), hit: false, damage: 0 });
+            self.passive_defense(&def, m.mlevel, false, true, &name, bare);
             return;
         }
-        let mut dmg = match self.w.hero.equipment.weapon {
-            Some(w) => self.weapon_damage(w, m.kind),
-            None => {
+        let form_attack = self.w.hero.polymorph.as_ref().and_then(|f| {
+            self.cat.monster(f.kind).attacks.iter().copied().find(|a| !matches!(a.at, AttackType::None | AttackType::Weapon | AttackType::Magic))
+        });
+        let mut dmg = match (self.w.hero.equipment.weapon, form_attack) {
+            (Some(w), _) => self.weapon_damage(w, m.kind),
+            (None, Some(a)) => {
+                let lvl = self.w.hero.polymorph.as_ref().map_or(1, |f| self.cat.monster(f.kind).level);
+                self.attack_damage(lvl, &a)
+            }
+            (None, None) => {
                 let martial = MARTIAL.contains(&self.cat.roles[self.w.hero.role].name.as_str());
                 if martial {
                     let dex = self.w.hero.attr(nethack_content::Attribute::Dex);
@@ -88,9 +109,14 @@ impl Game {
         };
         if dead {
             self.monster_dies(id, Killer::Hero);
+            self.passive_defense(&def, m.mlevel, true, false, &name, bare);
             return;
         }
         self.msg(format!("You hit {name}!"));
+        self.passive_defense(&def, m.mlevel, true, true, &name, bare);
+        if self.is_over() || self.mon(id).is_none() {
+            return;
+        }
         if self.w.flags.confuse_touch {
             self.w.flags.confuse_touch = false;
             self.msg("Your hands stop glowing red.");

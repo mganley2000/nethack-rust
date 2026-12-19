@@ -7,6 +7,7 @@
 pub mod cave;
 pub mod maze;
 pub mod rooms;
+mod special_rooms;
 
 use crate::game::Game;
 use crate::gen::MakeOpts;
@@ -53,7 +54,10 @@ impl Game {
         self.w.hero.level = key;
         self.w.hero.pos = Pos::new(0, 0);
         match layout {
-            Layout::Rooms => self.stock_rooms(),
+            Layout::Rooms => {
+                self.make_special_room();
+                self.stock_rooms();
+            }
             Layout::Cave | Layout::Maze => self.stock_open_level(layout),
         }
         self.w.hero.level = saved_level;
@@ -124,6 +128,9 @@ impl Game {
         let depth = self.depth();
         let n = self.lvl().rooms.len();
         for r in 0..n {
+            if self.lvl().rooms[r].kind != crate::world::RoomKind::Ordinary {
+                continue;
+            }
             if self.rng().rn2(3) == 0 {
                 if let Some(p) = self.free_room_spot(r) {
                     self.spawn_at(p);

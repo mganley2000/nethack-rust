@@ -1,6 +1,7 @@
 //! Hero actions: one entry point that routes each [`Command`] to the verb
 //! family that implements it.
 
+mod kick;
 mod movement;
 
 use crate::command::{Command, Prompt, PromptKind};
@@ -32,6 +33,10 @@ impl Game {
             PutOn(item) => self.put_on(item),
             Remove(item) => self.remove_accessory(item),
             Eat(item) => self.eat(item),
+            Quaff(None) => match self.drink_here() {
+                Some(act) => act,
+                None => self.quaff(None),
+            },
             Quaff(item) => self.quaff(item),
             Read { item, target, text } => self.read(item, target, text),
             Zap { item, aim, text } => self.zap(item, aim, text),
@@ -41,11 +46,13 @@ impl Game {
             Apply { item, aim, target } => self.apply(item, aim, target),
             Loot(chosen) => self.loot(chosen),
             Pray => self.pray(),
+            Kick(Some(d)) => self.kick(d),
+            Chat(Some(d)) => self.chat(d),
+            Offer(item) => self.offer(item),
+            Pay => self.pay(),
+            Sit => self.sit(),
+            Engrave(text) => self.engrave(text),
             Choose(_) | Cancel => Act::Free,
-            Kick(Some(_)) | Chat(Some(_)) | Offer(_) | Pay | Sit | Engrave(_) => {
-                self.msg("That command is not available yet.");
-                Act::Free
-            }
         }
     }
 

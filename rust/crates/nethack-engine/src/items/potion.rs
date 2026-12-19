@@ -271,7 +271,9 @@ impl Game {
             }
             "POT_POLYMORPH" => {
                 self.msg("You feel a little strange.");
-                return false;
+                if !self.hero_has(Property::Unchanging) {
+                    self.polyself();
+                }
             }
             _ => {
                 self.msg("This tastes like water.");

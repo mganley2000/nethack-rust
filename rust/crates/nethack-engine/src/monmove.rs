@@ -11,7 +11,7 @@ use crate::world::{DoorState, Terrain};
 
 /// Which way a move should take the monster relative to its goal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Approach {
+pub(crate) enum Approach {
     Toward,
     Away,
     Random,
@@ -50,8 +50,26 @@ impl Game {
         if m.frozen > 0 {
             return;
         }
+        let hero = self.w.hero.pos;
+        let adjacent = m.pos.is_adjacent(hero);
+        if m.trapped.is_some() {
+            if self.rng().rn2(3) == 0 {
+                if let Some(mm) = self.mon_mut(id) {
+                    mm.trapped = None;
+                }
+            } else {
+                if adjacent && !m.peaceful && !m.is_tame() {
+                    self.monster_attacks_hero(id);
+                }
+                return;
+            }
+        }
         if m.is_tame() {
             self.pet_turn(id);
+            return;
+        }
+        if m.is_shopkeeper() && !m.shopkeeper().is_some_and(|s| s.angry) {
+            self.shopkeeper_turn(id);
             return;
         }
         if m.peaceful {
@@ -60,10 +78,18 @@ impl Game {
             }
             return;
         }
-        let hero = self.w.hero.pos;
-        let adjacent = m.pos.is_adjacent(hero);
-        if adjacent && m.flee == 0 {
+        let scared = self.scared_by_elbereth(id) && self.rng().rn2(7) != 0;
+        if scared {
+            let t = self.rng().rnd(10);
+            if let Some(mm) = self.mon_mut(id) {
+                mm.flee = mm.flee.max(t);
+            }
+        }
+        if adjacent && m.flee == 0 && !scared {
             self.monster_attacks_hero(id);
+            return;
+        }
+        if !adjacent && !scared && self.monster_ranged(id) {
             return;
         }
         let def = self.cat.monster(m.kind);
@@ -73,8 +99,9 @@ impl Game {
                 mm.hero_seen_at = Some(hero);
             }
         }
+        let fleeing = scared || self.mon(id).is_some_and(|mm| mm.flee > 0);
         let goal = self.mon(id).and_then(|mm| mm.hero_seen_at);
-        let how = match (goal, m.flee > 0) {
+        let how = match (goal, fleeing) {
             _ if m.confused || m.stunned => Approach::Random,
             (Some(_), true) => Approach::Away,
             (Some(_), false) => Approach::Toward,
@@ -86,14 +113,18 @@ impl Game {
                 mm.hero_seen_at = None;
             }
         }
-        if !moved && adjacent {
+        if !moved && adjacent && !scared {
             // Cornered while fleeing: fight back.
             self.monster_attacks_hero(id);
         }
     }
 
-    /// `dog_move()`: fight hostiles next to the pet, else stay near the hero.
+    /// `dog_move()`: eat, fight hostiles next to the pet, else stay near
+    /// the hero or walk to food.
     fn pet_turn(&mut self, id: MonsterId) {
+        if self.pet_eats_here(id) {
+            return;
+        }
         let Some(m) = self.mon(id).cloned() else { return };
         let targets: Vec<MonsterId> = m
             .pos
@@ -109,7 +140,9 @@ impl Game {
             }
         }
         let hero = self.w.hero.pos;
-        if m.pos.dist2(hero) > 4 {
+        if let Some(food) = self.pet_food_goal(id) {
+            self.step_monster(id, Some(food), Approach::Toward);
+        } else if m.pos.dist2(hero) > 4 {
             self.step_monster(id, Some(hero), Approach::Toward);
         } else if self.rng().rn2(2) == 0 {
             self.step_monster(id, Some(hero), Approach::Random);
@@ -117,7 +150,7 @@ impl Game {
     }
 
     /// Can monster `id` step from `from` onto `to` (`mfndpos()`)?
-    fn monster_can_enter(&self, id: MonsterId, from: Pos, to: Pos) -> bool {
+    pub(crate) fn monster_can_enter(&self, id: MonsterId, from: Pos, to: Pos) -> bool {
         let Some(m) = self.mon(id) else { return false };
         if !to.is_ok() || to == self.w.hero.pos || self.monster_at(to).is_some() || self.boulder_at(to).is_some() {
             return false;
@@ -127,6 +160,9 @@ impl Game {
         let diagonal = from.x != to.x && from.y != to.y;
         let doorway = |p: Pos| matches!(lvl.terrain(p), Terrain::Door(s) if s.has_door());
         if diagonal && (doorway(from) || doorway(to)) && !def.has(MonFlag::WallWalk) {
+            return false;
+        }
+        if !m.is_tame() && !m.is_shopkeeper() && self.shop_forbids_entry(id, to) {
             return false;
         }
         match lvl.terrain(to) {
@@ -139,7 +175,7 @@ impl Game {
     }
 
     /// `m_move()`: take one step chosen by `how`. Returns whether it moved.
-    fn step_monster(&mut self, id: MonsterId, goal: Option<Pos>, how: Approach) -> bool {
+    pub(crate) fn step_monster(&mut self, id: MonsterId, goal: Option<Pos>, how: Approach) -> bool {
         let Some(from) = self.mon(id).map(|m| m.pos) else { return false };
         let options: Vec<Pos> = from.neighbors().filter(|p| self.monster_can_enter(id, from, *p)).collect();
         if options.is_empty() {
@@ -177,9 +213,9 @@ impl Game {
         if was_seen || self.can_see(to) {
             self.event(GameEvent::MonsterMoved { id, from, to });
         }
+        if self.lvl().trap_at(to).is_some() {
+            self.monster_trap(id);
+        }
         true
     }
-
-    /// Pets get hungry over time (`dog_hunger()`); waits on pet eating.
-    pub(crate) fn pet_hunger_tick(&mut self) {}
 }

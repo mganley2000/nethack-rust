@@ -492,7 +492,7 @@ impl Game {
             }
             "DRAIN_LIFE" => self.lose_level(Some("life drainage")),
             "UNDEAD_TURNING" => self.msg("You shudder in dread."),
-            "POLYMORPH" => self.msg("You feel a little strange."),
+            "POLYMORPH" => self.polyself(),
             _ => return false,
         }
         true
@@ -585,7 +585,7 @@ impl Game {
         dug
     }
 
-    /// `buzz()`: a ray that bounces off walls and hits what it crosses.
+    /// A wand or spell ray from the hero.
     fn ray(&mut self, kind: RayKind, dir: Dir, source: Source) {
         let name = ray_name(kind, source);
         let dice = match source {
@@ -593,8 +593,17 @@ impl Game {
             Source::Wand => 6,
             Source::Spell => self.w.hero.xlevel / 2 + 1,
         };
+        let level = if source == Source::Wand { 6 } else { self.w.hero.xlevel };
+        let hero = self.w.hero.pos;
+        self.buzz(hero, kind, dir, dice, name, level, Killer::Hero);
+    }
+
+    /// `buzz()`: a ray from `start` that bounces off walls and hits what it
+    /// crosses. `level` is the caster's level for resistance checks.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn buzz(&mut self, start: Pos, kind: RayKind, dir: Dir, dice: i32, name: &str, level: i32, by: Killer) {
         let (mut dx, mut dy) = dir.delta();
-        let mut p = self.w.hero.pos;
+        let mut p = start;
         let mut range = self.rng().rn1(7, 7);
         let mut path = Vec::new();
         let mut bounced = false;
@@ -646,7 +655,7 @@ impl Game {
             if let Some(m) = self.monster_at(p) {
                 let ac = self.monster_ac(m);
                 if zap_hit(ac, &mut self.w.rng) {
-                    self.ray_hits_monster(kind, name, dice, m, source);
+                    self.ray_hits_monster(kind, name, dice, m, level, by);
                     range -= 2;
                 } else if self.can_see_monster(m) {
                     self.msg(format!("The {name} misses {}.", self.mon_nam(m)));
@@ -680,7 +689,7 @@ impl Game {
     }
 
     /// `zhitm()`.
-    fn ray_hits_monster(&mut self, kind: RayKind, name: &str, dice: i32, id: MonsterId, source: Source) {
+    fn ray_hits_monster(&mut self, kind: RayKind, name: &str, dice: i32, id: MonsterId, level: i32, by: Killer) {
         let Some(m) = self.mon(id).cloned() else { return };
         let def = self.cat.monster(m.kind).clone();
         let seen = self.can_see_monster(id);
@@ -688,7 +697,6 @@ impl Game {
         if seen {
             self.msg(format!("The {name} hits {mon_name}!"));
         }
-        let level = if source == Source::Wand { 6 } else { self.w.hero.xlevel };
         let resists = |r: Resist| def.resists(r);
         let mut dmg = match kind {
             RayKind::MagicMissile => self.rng().d(dice, 6),
@@ -715,7 +723,12 @@ impl Game {
                     m.hp + 1
                 }
             }
-            _ => 0,
+            RayKind::Disintegration if resists(Resist::Disint) => 0,
+            RayKind::Disintegration => m.hp + 1,
+            RayKind::PoisonGas if resists(Resist::Poison) => 0,
+            RayKind::Acid if resists(Resist::Acid) => 0,
+            RayKind::PoisonGas | RayKind::Acid => self.rng().d(dice, 6),
+            RayKind::Digging => 0,
         };
         if kind == RayKind::Lightning {
             let t = self.rng().rnd(50);
@@ -723,18 +736,18 @@ impl Game {
                 mm.blinded = mm.blinded.max(t);
             }
         }
-        if dmg > 0 && kind != RayKind::Death && self.monster_resists(id, level) {
+        if dmg > 0 && !matches!(kind, RayKind::Death | RayKind::Disintegration) && self.monster_resists(id, level) {
             dmg /= 2;
         }
         if dmg > 0 {
-            self.damage_monster(id, dmg, Killer::Hero);
+            self.damage_monster(id, dmg, by);
         } else {
             self.wake_monster(id);
         }
     }
 
     /// `zhitu()`.
-    fn ray_hits_hero(&mut self, kind: RayKind, name: &str, dice: i32) {
+    pub(crate) fn ray_hits_hero(&mut self, kind: RayKind, name: &str, dice: i32) {
         let killer = crate::naming::an(name);
         let mut dmg = 0;
         match kind {
@@ -780,7 +793,39 @@ impl Game {
                     self.hero_dies(&format!("killed by {killer}"), EndKind::Died);
                 }
             }
-            _ => {}
+            RayKind::Disintegration => {
+                self.msg(format!("The {name} hits you!"));
+                if self.hero_has(Property::DisintRes) {
+                    self.msg("You are not disintegrated.");
+                } else {
+                    // Vanilla destroys the shield, then the suit, before the hero.
+                    let eq = self.w.hero.equipment.clone();
+                    if let Some(s) = eq.shield.or(eq.cloak).or(eq.suit) {
+                        self.msg(format!("{} turns to dust!", capitalize(&self.your_obj(s))));
+                        self.destroy_object(s);
+                    } else {
+                        self.msg("You are disintegrated!");
+                        self.hero_dies(&format!("killed by {killer}"), EndKind::Died);
+                    }
+                }
+            }
+            RayKind::PoisonGas => {
+                self.msg(format!("The {name} hits you!"));
+                if self.hero_has(Property::PoisonRes) {
+                    self.msg("You aren't affected.");
+                } else {
+                    dmg = self.rng().d(dice, 6);
+                }
+            }
+            RayKind::Acid => {
+                self.msg(format!("The {name} hits you!"));
+                if self.hero_has(Property::AcidRes) {
+                    self.msg("You aren't affected.");
+                } else {
+                    dmg = self.rng().d(dice, 6);
+                }
+            }
+            RayKind::Digging => {}
         }
         if self.hero_has(Property::HalfSpdam) {
             dmg = (dmg + 1) / 2;

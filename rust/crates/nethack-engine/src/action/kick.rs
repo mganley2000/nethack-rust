@@ -1,0 +1,150 @@
+//! Kicking (`src/dokick.c`).
+
+use nethack_content::{Attribute, Property};
+
+use crate::combat::Killer;
+use crate::event::GameEvent;
+use crate::game::{Act, Game};
+use crate::geom::Dir;
+use crate::naming::capitalize;
+use crate::world::{DoorState, Terrain};
+
+impl Game {
+    fn martial(&self) -> bool {
+        matches!(self.cat.roles[self.w.hero.role].name.as_str(), "Monk" | "Samurai")
+    }
+
+    /// `dokick()` toward `dir`.
+    pub(crate) fn kick(&mut self, dir: Dir) -> Act {
+        if self.hero_has(Property::WoundedLegs) {
+            self.msg("Your legs cannot kick effectively.");
+            return Act::Free;
+        }
+        if self.levitating() {
+            self.msg("You're floating in the air; you can't kick.");
+            return Act::Free;
+        }
+        let target = self.w.hero.pos.step(dir);
+        let con = self.w.hero.attr(Attribute::Con);
+        if let Some(m) = self.monster_at(target) {
+            let name = self.mon_nam(m);
+            self.wake_monster(m);
+            if self.mon(m).is_some_and(|mm| mm.peaceful && !mm.is_tame()) {
+                self.anger(m);
+            }
+            let to_hit = self.hit_bonus_from_stats() + self.luck() + self.w.hero.xlevel + self.monster_ac(m) + 1;
+            if to_hit <= self.rng().rnd(20) {
+                self.msg(format!("Your clumsy kick misses {name}."));
+                return Act::Took;
+            }
+            let dex = self.w.hero.attr(Attribute::Dex);
+            let base = ((self.str_score() + dex + con) / 15).max(1);
+            let mut dmg = self.rng().rnd(base);
+            if self.martial() {
+                dmg += self.rng().rn2(dex / 2 + 1);
+            }
+            dmg += self.damage_bonus_from_str();
+            if dmg <= 0 {
+                self.msg(format!("Your clumsy kick does no damage to {name}."));
+                return Act::Took;
+            }
+            self.msg(format!("You kick {name}."));
+            self.damage_monster(m, dmg, Killer::Hero);
+            return Act::Took;
+        }
+        let objs = self.lvl().objects_at(target).to_vec();
+        if let Some(&top) = objs.first() {
+            return self.kick_object(top, dir);
+        }
+        let t = self.lvl().terrain(target);
+        match t {
+            Terrain::Door(DoorState::Closed | DoorState::Locked) => {
+                let avg = (self.str_score() + self.w.hero.attr(Attribute::Dex) + con) / 3;
+                let bonus = if self.martial() { self.w.hero.attr(Attribute::Dex) } else { 0 };
+                let luck = self.luck();
+                if self.w.rng.rnl(35, luck) < avg + bonus {
+                    let shatter = self.rng().rn2(2) == 0;
+                    let new = if shatter { DoorState::NoDoor } else { DoorState::Broken };
+                    self.lvl_mut().set_terrain(target, Terrain::Door(new));
+                    self.event(GameEvent::TerrainChanged { pos: target, terrain: Terrain::Door(new) });
+                    self.msg(if shatter { "As you kick the door, it shatters to pieces!" } else { "As you kick the door, it crashes open!" });
+                    self.shop_door_broken(target);
+                } else {
+                    self.msg("WHAMM!!");
+                }
+                Act::Took
+            }
+            Terrain::Door(_) | Terrain::Room | Terrain::Corridor | Terrain::Ice | Terrain::Drawbridge | Terrain::Air => {
+                if self.martial() || self.w.hero.attr(Attribute::Dex) >= 16 || self.rng().rn2(3) != 0 {
+                    self.msg("You kick at empty space.");
+                } else {
+                    self.msg("Dumb move!  You strain a muscle.");
+                    let t = 5 + self.rng().rnd(5);
+                    self.w.hero.props.add_timeout(Property::WoundedLegs, t);
+                }
+                Act::Took
+            }
+            Terrain::Sink => {
+                self.msg("Klunk!  The pipes vibrate noisily.");
+                Act::Took
+            }
+            _ => {
+                self.msg("Ouch!  That hurts!");
+                if self.rng().rn2(3) == 0 {
+                    let t = 5 + self.rng().rnd(5);
+                    self.w.hero.props.add_timeout(Property::WoundedLegs, t);
+                }
+                let dmg = self.rng().rnd(if con > 15 { 3 } else { 5 });
+                self.hurt_hero(dmg, "kicking a wall");
+                Act::Took
+            }
+        }
+    }
+
+    /// Kicked objects slide; heavy ones hurt; locked boxes may burst open.
+    fn kick_object(&mut self, obj: crate::ids::ObjectId, dir: Dir) -> Act {
+        let at = self.w.hero.pos.step(dir);
+        let weight = self.obj_weight(obj);
+        let name = self.the_obj(obj);
+        let is_box = self.otyp(obj).is_some_and(|k| self.cat.object(k).container);
+        if self.is_kind(obj, "BOULDER") || weight > 400 && !is_box {
+            self.msg("Ouch!  That hurts!");
+            let con = self.w.hero.attr(Attribute::Con);
+            let dmg = self.rng().rnd(if con > 15 { 3 } else { 5 });
+            self.hurt_hero(dmg, "kicking a heavy object");
+            return Act::Took;
+        }
+        if is_box {
+            if self.obj(obj).is_some_and(|o| o.locked) {
+                if self.rng().rn2(5) == 0 {
+                    if let Some(o) = self.obj_mut(obj) {
+                        o.locked = false;
+                    }
+                    self.msg("WHAMM!!  You break open the lock!");
+                } else {
+                    self.msg("WHAMM!!");
+                }
+            } else {
+                self.msg("WHAMM!!");
+            }
+            return Act::Took;
+        }
+        let range = ((self.str_score() / 2 - weight / 40).max(1)).min(8);
+        let mut land = at;
+        for _ in 0..range {
+            let next = land.step(dir);
+            if !next.is_ok() || !self.lvl().terrain(next).is_walkable() || self.monster_at(next).is_some() {
+                break;
+            }
+            land = next;
+        }
+        if land == at {
+            self.msg(format!("{} doesn't come loose.", capitalize(&name)));
+            return Act::Took;
+        }
+        self.event(GameEvent::Projectile { from: at, to: land, object: self.xname(obj) });
+        self.place_here(obj, land);
+        self.msg(format!("{} slides across the floor.", capitalize(&name)));
+        Act::Took
+    }
+}

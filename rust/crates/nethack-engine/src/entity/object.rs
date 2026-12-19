@@ -70,6 +70,9 @@ pub struct Object {
     /// Nutrition already eaten from this food (C's `oeaten` counts the rest).
     #[serde(default)]
     pub eaten: i32,
+    /// Left in a shop by the hero without selling it (`no_charge`).
+    #[serde(default)]
+    pub no_charge: bool,
 }
 
 impl Object {
@@ -96,6 +99,7 @@ impl Object {
             inv_letter: None,
             loc: ObjLoc::Limbo,
             eaten: 0,
+            no_charge: false,
         }
     }
 

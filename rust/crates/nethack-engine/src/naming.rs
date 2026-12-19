@@ -258,6 +258,8 @@ impl Game {
         }
         if o.unpaid {
             s.push_str(&format!(" (unpaid, {} zorkmids)", self.unit_price(id) * o.quantity as i64));
+        } else if let Some(price) = self.sale_price(id) {
+            s.push_str(&format!(" (for sale, {price} zorkmids)"));
         }
         s
     }

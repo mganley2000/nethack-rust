@@ -207,8 +207,17 @@ impl Game {
         }
     }
 
-    /// Remove an object (and anything inside it) from the game.
+    /// Remove an object (and anything inside it) from the game. Unpaid
+    /// goods the hero used up go on the shop bill.
     pub(crate) fn destroy_object(&mut self, id: ObjectId) {
+        let owed = self.obj(id).filter(|o| o.unpaid && matches!(o.loc, ObjLoc::Hero | ObjLoc::Limbo)).map(|o| o.quantity as i64);
+        if let Some(q) = owed {
+            let price = self.unit_price(id) * q;
+            if let Some(o) = self.obj_mut(id) {
+                o.unpaid = false;
+            }
+            self.add_shop_debit(price);
+        }
         self.detach_object(id);
         if let Some(o) = self.w.objects.remove(id) {
             for c in o.contents {
@@ -240,7 +249,7 @@ impl Game {
     /// Consume one of a stack (`useup()`), charging the shop if unpaid.
     pub(crate) fn use_up(&mut self, id: ObjectId) {
         let Some((unpaid, quantity)) = self.obj(id).map(|o| (o.unpaid, o.quantity)) else { return };
-        if unpaid {
+        if unpaid && quantity > 1 {
             let price = self.unit_price(id);
             self.add_shop_debit(price);
         }

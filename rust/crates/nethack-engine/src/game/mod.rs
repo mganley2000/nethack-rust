@@ -64,6 +64,12 @@ pub struct GameFlags {
     pub shown_level_messages: Vec<String>,
     pub wizard_mode: bool,
     pub quest_artifact_given: bool,
+    #[serde(default)]
+    pub oracle_minor: bool,
+    #[serde(default)]
+    pub oracle_major: bool,
+    #[serde(default)]
+    pub quest_rejections: u8,
 }
 
 /// An action paused on a prompt.
@@ -86,6 +92,8 @@ pub enum Confirm {
     /// Climbing the up stairs on level 1 ends the game.
     LeaveDungeon,
     Pray,
+    Donate,
+    Consult,
 }
 
 /// A multi-turn action in progress (`occupation`).

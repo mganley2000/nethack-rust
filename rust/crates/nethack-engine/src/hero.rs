@@ -246,6 +246,9 @@ pub struct Hero {
     /// Role whose gods the hero worships; Priests borrow another role's.
     #[serde(default)]
     pub pantheon: usize,
+    /// Artifacts received from sacrificing (`u.ugifts`).
+    #[serde(default)]
+    pub artifact_gifts: u32,
 }
 
 impl Hero {

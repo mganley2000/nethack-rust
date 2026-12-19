@@ -26,6 +26,7 @@ pub enum RayKind {
     PoisonGas,
     Acid,
     Digging,
+    Disintegration,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

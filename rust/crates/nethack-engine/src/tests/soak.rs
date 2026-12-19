@@ -35,7 +35,13 @@ fn answer(prompt: &crate::command::Prompt, rng: &mut Rng) -> Command {
 fn random_command(g: &Game, rng: &mut Rng) -> Command {
     // Never climb out of the dungeon; it would end the run early.
     let on_exit = g.here() == crate::world::LevelKey::new(0, 1) && g.lvl().stair(true).is_some_and(|s| s.pos == g.hero().pos);
-    match rng.rn2(34) {
+    match rng.rn2(40) {
+        34 => Command::Kick(None),
+        35 => Command::Chat(None),
+        36 => Command::Offer(None),
+        37 => Command::Pay,
+        38 => Command::Sit,
+        39 => Command::Engrave(None),
         0 => Command::Search,
         1 => Command::Rest,
         2 => Command::PickUp(None),

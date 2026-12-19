@@ -224,6 +224,7 @@ impl Game {
         let start = LevelKey::new(0, 1);
         let hero = Hero {
             pantheon,
+            artifact_gifts: 0,
             name: cfg.name.clone(),
             role: role_idx,
             race: race_idx,

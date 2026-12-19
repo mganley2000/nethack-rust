@@ -1,0 +1,499 @@
+//! Traps springing on the hero and on monsters (`dotrap()` and `mintrap()`
+//! in `src/trap.c`).
+
+use nethack_content::{Attribute, MonFlag, Property, Resist, Size};
+
+use crate::action::Arrival;
+use crate::combat::Killer;
+use crate::event::GameEvent;
+use crate::game::Game;
+use crate::geom::Pos;
+use crate::ids::MonsterId;
+use crate::naming::{an, capitalize};
+use crate::world::{LevelKey, TrapKind};
+
+impl Game {
+    fn mark_trap_seen(&mut self, p: Pos) {
+        let key = self.here();
+        if let Some(l) = self.level_mut(key) {
+            if let Some(t) = l.trap_at_mut(p) {
+                t.seen = true;
+                let kind = t.kind;
+                l.memory[p].trap = Some(kind);
+            }
+        }
+    }
+
+    fn remove_trap_here(&mut self, p: Pos) {
+        let key = self.here();
+        if let Some(l) = self.level_mut(key) {
+            l.remove_trap(p);
+            l.memory[p].trap = None;
+        }
+    }
+
+    /// Where falling through a trap door or hole lands: one level down,
+    /// sometimes more (`fall_through()`).
+    fn fall_destination(&mut self) -> Option<LevelKey> {
+        let mut dest = self.w.dungeon.below(self.here())?;
+        while self.rng().rn2(4) == 0 {
+            match self.w.dungeon.below(dest) {
+                Some(next) if next.dungeon == dest.dungeon => dest = next,
+                _ => break,
+            }
+        }
+        Some(dest)
+    }
+
+    /// `dotrap()`.
+    pub(crate) fn hero_trap(&mut self, p: Pos) {
+        let Some(trap) = self.lvl().trap_at(p).cloned() else { return };
+        let kind = trap.kind;
+        if kind == TrapKind::MagicPortal {
+            if let Some(dest) = self.portal_dest(p) {
+                self.msg("You feel dizzy for a moment, but the sensation passes.");
+                let from = self.here();
+                self.change_level(dest, Arrival::Portal { from });
+            }
+            return;
+        }
+        let sokoban = self.lvl().flags.sokoban;
+        let escapable = !(sokoban && (kind.is_pit() || kind.is_hole()));
+        if trap.seen && escapable && kind != TrapKind::VibratingSquare && !self.hero_has(Property::Fumbling) && self.rng().rn2(5) == 0 {
+            self.msg(format!("You escape {}.", an(kind.name())));
+            return;
+        }
+        let airborne = self.levitating() || self.flying();
+        let verb = if self.flying() { "fly" } else { "float" };
+        self.mark_trap_seen(p);
+        match kind {
+            TrapKind::Arrow | TrapKind::Dart => {
+                let what = if kind == TrapKind::Arrow { "arrow" } else { "little dart" };
+                if trap.ammo <= 0 {
+                    self.msg("You hear a loud click!");
+                    self.remove_trap_here(p);
+                    return;
+                }
+                if let Some(t) = self.lvl_mut().trap_at_mut(p) {
+                    t.ammo -= 1;
+                }
+                self.msg(format!("{} shoots out at you!", capitalize(&an(what))));
+                // thitu(8): AC plus the trap's level must beat a d20.
+                let ac = self.hero_ac();
+                if ac + 8 > self.rng().rnd(20) {
+                    self.msg(format!("You are hit by {}!", an(what)));
+                    let dmg = if kind == TrapKind::Arrow { self.rng().d(1, 6) } else { self.rng().d(1, 3) };
+                    self.hurt_hero(dmg, &an(what));
+                    if kind == TrapKind::Dart && self.rng().rn2(6) == 0 && !self.hero_has(Property::PoisonRes) {
+                        self.msg("The dart was poisoned!");
+                        let a = self.w.hero.attr_mut(Attribute::Con);
+                        *a = (*a - 1).max(3);
+                    }
+                } else {
+                    self.msg(format!("{} misses you.", capitalize(&an(what))));
+                    let ammo = self.kind_of(if kind == TrapKind::Arrow { "ARROW" } else { "DART" });
+                    let o = self.make_object(ammo, false);
+                    self.place_here(o, p);
+                }
+            }
+            TrapKind::FallingRock => {
+                self.msg("A trap door in the ceiling opens and a rock falls on your head!");
+                let hard_hat = self.w.hero.equipment.helm.is_some_and(|h| self.obj(h).is_some_and(|o| self.cat.object(o.kind).material.is_metallic()));
+                let dmg = if hard_hat {
+                    self.msg("Fortunately, you are wearing a hard hat.");
+                    2
+                } else {
+                    self.rng().d(2, 6)
+                };
+                let rock = self.kind_of("ROCK");
+                let o = self.make_object(rock, false);
+                self.place_here(o, p);
+                self.hurt_hero(dmg, "a falling rock");
+            }
+            TrapKind::SqueakyBoard => {
+                if airborne {
+                    self.msg("You notice a loose board below you.");
+                    return;
+                }
+                self.msg("A board beneath you squeaks loudly.");
+                self.event(GameEvent::Sound("squeak".into()));
+                for m in self.monsters_here() {
+                    self.wake_monster(m);
+                }
+            }
+            TrapKind::BearTrap => {
+                if airborne {
+                    self.msg(format!("You {verb} over a bear trap."));
+                    return;
+                }
+                self.msg("A bear trap closes on your foot!");
+                let t = self.rng().rn1(4, 4);
+                self.w.hero.trapped = Some((TrapKind::BearTrap, t));
+                let d = self.rng().d(2, 4);
+                self.hurt_hero(d, "a bear trap");
+            }
+            TrapKind::LandMine => {
+                if airborne {
+                    self.msg(format!("You {verb} over a land mine."));
+                    return;
+                }
+                self.msg("KAABLAMM!!!  You triggered a land mine!");
+                let t = self.rng().rn1(35, 41);
+                self.w.hero.props.add_timeout(Property::WoundedLegs, t);
+                self.remove_trap_here(p);
+                self.lvl_mut().add_trap(TrapKind::Pit, p);
+                self.mark_trap_seen(p);
+                let d = self.rng().rnd(16);
+                self.hurt_hero(d, "a land mine");
+            }
+            TrapKind::RollingBoulder => {
+                self.msg("Click!  You trigger a rolling boulder trap!");
+                if self.rng().rn2(2) == 0 {
+                    self.msg("Fortunately for you, no boulder was released.");
+                } else {
+                    self.msg("You are hit by a boulder!");
+                    let d = self.rng().d(1, 20);
+                    self.hurt_hero(d, "a rolling boulder");
+                }
+            }
+            TrapKind::SleepingGas => {
+                if self.hero_has(Property::SleepRes) {
+                    self.msg("You are enveloped in a cloud of gas!");
+                } else {
+                    self.msg("A cloud of gas puts you to sleep!");
+                    let t = self.rng().rnd(25);
+                    self.make_helpless(t, "You wake up.");
+                }
+            }
+            TrapKind::Rust => self.rust_trap(),
+            TrapKind::Fire => {
+                self.msg("A tower of flame erupts from the floor!");
+                if self.hero_has(Property::FireRes) {
+                    self.msg("But it doesn't feel hot!");
+                } else {
+                    let d = self.rng().d(2, 4);
+                    let h = &mut self.w.hero;
+                    if h.hpmax > h.xlevel {
+                        let loss = self.w.rng.rn2(h.hpmax.min(d + 1));
+                        h.hpmax -= loss;
+                        h.hp = h.hp.min(h.hpmax);
+                    }
+                    self.hurt_hero(d, "a fire trap");
+                }
+            }
+            TrapKind::Pit | TrapKind::SpikedPit => {
+                let name = kind.name();
+                if airborne && !sokoban {
+                    self.msg(format!("You {verb} over {}.", an(name)));
+                    return;
+                }
+                self.msg(format!("You fall into {}!", an(name)));
+                let t = self.rng().rn1(6, 2);
+                self.w.hero.trapped = Some((kind, t));
+                if kind == TrapKind::SpikedPit {
+                    self.msg("You land on a set of sharp iron spikes!");
+                    let d = self.rng().rnd(10);
+                    self.hurt_hero(d, "a pit of iron spikes");
+                    if self.rng().rn2(6) == 0 && !self.hero_has(Property::PoisonRes) {
+                        self.msg("The spikes were poisoned!");
+                        let a = self.w.hero.attr_mut(Attribute::Str);
+                        *a = (*a - 1).max(3);
+                    }
+                } else {
+                    let d = self.rng().rnd(6);
+                    self.hurt_hero(d, "falling into a pit");
+                }
+            }
+            TrapKind::Hole | TrapKind::TrapDoor => {
+                let name = kind.name();
+                if airborne && !sokoban {
+                    self.msg(format!("You {verb} over {}.", an(name)));
+                    return;
+                }
+                let Some(dest) = self.fall_destination() else {
+                    self.msg(format!("{} opens up under you, but you don't fall.", capitalize(&an(name))));
+                    return;
+                };
+                if kind == TrapKind::TrapDoor {
+                    self.msg("A trap door opens up under you!");
+                } else {
+                    self.msg("You fall through a hole!");
+                }
+                self.msg("You fall through...");
+                self.change_level(dest, Arrival::Random);
+            }
+            TrapKind::Teleport => {
+                if self.hero_has(Property::Antimagic) {
+                    self.msg("You feel a wrenching sensation.");
+                } else {
+                    self.teleport_hero();
+                }
+            }
+            TrapKind::LevelTeleport => {
+                self.msg("You step onto a level teleporter!");
+                self.remove_trap_here(p);
+                if self.hero_has(Property::Antimagic) {
+                    self.msg("You feel a wrenching sensation.");
+                } else {
+                    self.level_teleport_hero();
+                }
+            }
+            TrapKind::Web => {
+                if self.str_score() >= 18 && self.rng().rn2(3) == 0 || self.flying() && self.rng().rn2(2) == 0 {
+                    self.msg("You tear through a web!");
+                    self.remove_trap_here(p);
+                    return;
+                }
+                self.msg("You stumble into a spider web!");
+                let t = self.rng().rn1(10, 5);
+                self.w.hero.trapped = Some((TrapKind::Web, t));
+            }
+            TrapKind::Magic => self.magic_trap(p),
+            TrapKind::AntiMagic => {
+                if self.hero_has(Property::Antimagic) {
+                    self.msg("You feel momentarily lethargic.");
+                    let d = self.rng().d(2, 4);
+                    self.hurt_hero(d, "an anti-magic field");
+                } else {
+                    let d = self.rng().d(2, 6);
+                    let h = &mut self.w.hero;
+                    h.pw = (h.pw - d).max(0);
+                    if h.pwmax > d && self.w.rng.rn2(3) == 0 {
+                        h.pwmax -= 1;
+                    }
+                    self.msg("You feel your magical energy drain away.");
+                }
+            }
+            TrapKind::Polymorph => {
+                self.remove_trap_here(p);
+                if self.hero_has(Property::Antimagic) || self.hero_has(Property::Unchanging) {
+                    self.msg("You feel momentarily different.");
+                } else {
+                    self.msg("You feel a change coming over you.");
+                    self.polyself();
+                }
+            }
+            TrapKind::VibratingSquare => self.msg("You feel a strange vibration under your feet."),
+            TrapKind::Statue | TrapKind::MagicPortal => {}
+        }
+    }
+
+    /// `rust_dmg()` from a rust trap's gush of water.
+    fn rust_trap(&mut self) {
+        let eq = self.w.hero.equipment.clone();
+        let (text, target) = match self.rng().rn2(5) {
+            0 => ("A gush of water hits you on the head!", eq.helm),
+            1 => ("A gush of water hits your left arm!", eq.shield),
+            2 => ("A gush of water hits your right arm!", eq.weapon),
+            _ => ("A gush of water hits you!", eq.cloak.or(eq.suit).or(eq.shirt)),
+        };
+        self.msg(text);
+        let Some(t) = target else { return };
+        let Some(o) = self.obj(t).cloned() else { return };
+        if !self.cat.object(o.kind).material.rusts() {
+            return;
+        }
+        let name = capitalize(&self.your_obj(t));
+        if o.erode_proof {
+            self.msg(format!("{name} is not affected."));
+        } else if o.eroded < 3 {
+            if let Some(x) = self.obj_mut(t) {
+                x.eroded += 1;
+            }
+            self.msg(format!("{name} {}rusts.", ["", "further ", "completely "][o.eroded as usize]));
+        } else {
+            self.msg(format!("{name} looks completely rusty."));
+        }
+    }
+
+    /// `domagictrap()`.
+    fn magic_trap(&mut self, p: Pos) {
+        if self.rng().rn2(30) == 0 {
+            self.remove_trap_here(p);
+            self.msg("You are caught in a magical explosion!");
+            let d = self.rng().rnd(10);
+            self.w.hero.pwmax += 2;
+            self.w.hero.pw = self.w.hero.pwmax;
+            self.msg("Your body absorbs some of the magical energy!");
+            self.hurt_hero(d, "a magical explosion");
+            return;
+        }
+        let fate = self.rng().rnd(20);
+        match fate {
+            1..=9 => {
+                self.msg("You are momentarily blinded by a flash of light!");
+                let t = self.rng().rn1(5, 10);
+                self.w.hero.props.add_timeout(Property::Blinded, t);
+                self.msg("You hear a deafening roar!");
+                let hero = self.w.hero.pos;
+                for _ in 0..self.rng().rnd(4) {
+                    self.create_monster_near(hero);
+                }
+            }
+            10 | 11 => self.msg("You smell hamburgers."),
+            12 => self.msg("A shiver runs up and down your spine!"),
+            13 => self.msg("You hear distant howling."),
+            14 => self.msg("You suddenly yearn for your distant homeland."),
+            15 => self.msg("Your pack shakes violently!"),
+            16 => self.msg("You smell charred flesh."),
+            17 => self.msg("You feel tired."),
+            18 => {
+                let around: Vec<MonsterId> = self.w.hero.pos.neighbors().filter_map(|q| self.monster_at(q)).collect();
+                for m in around {
+                    self.tame_monster(m);
+                }
+                self.msg("You feel charismatic!");
+            }
+            19 => {
+                let a = self.w.hero.attr_mut(Attribute::Cha);
+                *a = (*a + 1).min(25);
+                self.msg("You feel charismatic!");
+            }
+            _ => {
+                self.msg("You feel like someone is helping you.");
+                self.uncurse_items(false);
+            }
+        }
+    }
+
+    /// `mintrap()`: a monster stepped on a trap. Returns false if it left
+    /// the level or died.
+    pub(crate) fn monster_trap(&mut self, id: MonsterId) -> bool {
+        let Some(m) = self.mon(id).cloned() else { return false };
+        let Some(trap) = self.lvl().trap_at(m.pos).cloned() else { return true };
+        let def = self.cat.monster(m.kind).clone();
+        let seen = self.can_see_monster(id);
+        let name = capitalize(&self.mon_nam(id));
+        let flies = def.has(MonFlag::Fly);
+        // Monsters avoid traps they have seen before; approximated as the
+        // ones the hero knows about, three times in four.
+        if trap.seen && self.rng().rn2(4) != 0 {
+            return true;
+        }
+        let mut reveal = seen;
+        let alive = match trap.kind {
+            TrapKind::Arrow | TrapKind::Dart => {
+                if seen {
+                    self.msg(format!("{name} is hit by {}!", an(if trap.kind == TrapKind::Arrow { "arrow" } else { "dart" })));
+                }
+                let d = self.rng().d(1, 6);
+                !self.damage_monster(id, d, Killer::Trap)
+            }
+            TrapKind::Pit | TrapKind::SpikedPit | TrapKind::BearTrap | TrapKind::Web if !flies => {
+                if trap.kind == TrapKind::BearTrap && def.size >= Size::Large {
+                    return true;
+                }
+                if let Some(mm) = self.mon_mut(id) {
+                    mm.trapped = Some(trap.kind);
+                }
+                if seen {
+                    let what = match trap.kind {
+                        TrapKind::BearTrap => "is caught in a bear trap!".to_string(),
+                        TrapKind::Web => "is caught in a web.".to_string(),
+                        k => format!("falls into {}!", an(k.name())),
+                    };
+                    self.msg(format!("{name} {what}"));
+                }
+                true
+            }
+            TrapKind::Hole | TrapKind::TrapDoor if !flies => {
+                if seen {
+                    self.msg(format!("{name} falls through {}!", an(trap.kind.name())));
+                }
+                match self.fall_destination() {
+                    Some(dest) => {
+                        self.migrate_monster(id, dest);
+                        false
+                    }
+                    None => true,
+                }
+            }
+            TrapKind::Teleport if !self.lvl().flags.no_teleport => {
+                self.teleport_monster(id);
+                true
+            }
+            TrapKind::LevelTeleport | TrapKind::MagicPortal => {
+                if seen {
+                    self.msg(format!("{name} suddenly disappears!"));
+                }
+                let dest = self.w.dungeon.below(self.here()).unwrap_or(self.here());
+                self.migrate_monster(id, dest);
+                false
+            }
+            TrapKind::SleepingGas => {
+                if !def.resists(Resist::Sleep) {
+                    let t = self.rng().rnd(25);
+                    if let Some(mm) = self.mon_mut(id) {
+                        mm.frozen = mm.frozen.max(t);
+                    }
+                }
+                true
+            }
+            TrapKind::Fire => {
+                if seen {
+                    self.msg(format!("A tower of flame erupts under {}!", self.mon_nam(id)));
+                }
+                if def.resists(Resist::Fire) {
+                    true
+                } else {
+                    let d = self.rng().d(2, 4);
+                    !self.damage_monster(id, d, Killer::Trap)
+                }
+            }
+            TrapKind::LandMine if !flies => {
+                if seen {
+                    self.msg(format!("KAABLAMM!!!  {name} triggers a land mine!"));
+                } else {
+                    self.msg("You hear a distant explosion.");
+                }
+                reveal = true;
+                self.remove_trap_here(m.pos);
+                self.lvl_mut().add_trap(TrapKind::Pit, m.pos);
+                let d = self.rng().rnd(16);
+                !self.damage_monster(id, d, Killer::Trap)
+            }
+            TrapKind::SqueakyBoard if !flies => {
+                if seen {
+                    self.msg(format!("A board beneath {} squeaks loudly.", self.mon_nam(id)));
+                } else {
+                    self.msg("You hear a distant squeak.");
+                }
+                true
+            }
+            TrapKind::FallingRock => {
+                if seen {
+                    self.msg(format!("A rock falls on {}!", self.mon_nam(id)));
+                }
+                let d = self.rng().d(2, 6);
+                !self.damage_monster(id, d, Killer::Trap)
+            }
+            _ => {
+                reveal = false;
+                true
+            }
+        };
+        if reveal {
+            self.mark_trap_seen(m.pos);
+        }
+        alive
+    }
+
+    /// A monster left for another level; it is gone from this one.
+    pub(crate) fn migrate_monster(&mut self, id: MonsterId, dest: LevelKey) {
+        if self.level_index(dest).is_none() || dest == self.here() {
+            self.delete_monster(id, true);
+            return;
+        }
+        let level = self.level(dest).cloned().expect("level");
+        let mut rng = self.w.rng.clone();
+        let spot = level.random_pos(&mut rng, |p| level.is_empty_floor(p));
+        self.w.rng = rng;
+        match spot {
+            Some(p) => {
+                self.unplace_monster(id);
+                self.place_monster(id, dest, p);
+            }
+            None => self.delete_monster(id, true),
+        }
+    }
+}

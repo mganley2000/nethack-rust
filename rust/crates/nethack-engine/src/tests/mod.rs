@@ -8,6 +8,7 @@ mod scaffold;
 mod soak;
 mod space_hero;
 mod verbs;
+mod world;
 
 use std::sync::Arc;
 
