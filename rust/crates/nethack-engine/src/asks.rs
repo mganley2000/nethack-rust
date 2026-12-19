@@ -28,6 +28,12 @@ pub enum PendingEffect {
     BagAction { bag: ObjectId },
     TakeOut { container: ObjectId },
     PutIn { container: ObjectId },
+    /// An open tin; `variety` is `None` for spinach.
+    EatTin { tin: ObjectId, variety: Option<u8> },
+    /// "Do you want to add to the current engraving?"
+    EngraveAdd(crate::engrave::EngraveSetup),
+    /// What to write.
+    EngraveText(crate::engrave::EngraveSetup),
 }
 
 fn text_prompt(text: &str) -> Prompt {
@@ -202,6 +208,8 @@ impl Game {
                     self.put_into_bag(container, id);
                 }
             }
+            PendingEffect::EatTin { tin, variety } => self.finish_tin(tin, variety, answer == Some(Choice::Yes)),
+            e @ (PendingEffect::EngraveAdd(_) | PendingEffect::EngraveText(_)) => self.resolve_engraving(e, answer),
         }
     }
 

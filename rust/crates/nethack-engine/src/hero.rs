@@ -236,8 +236,14 @@ pub struct Hero {
     pub trapped: Option<(TrapKind, i32)>,
     pub held_by: Option<MonsterId>,
     pub quest: QuestStatus,
-    /// Extra AC from the spell of protection or a priest donation.
+    /// Extra AC from the spell of protection (`u.uspellprot`).
     pub protection: i32,
+    /// Turns until it fades by a point (`u.usptime`), and the interval
+    /// between points (`u.uspmtime`).
+    #[serde(default)]
+    pub spell_prot_time: i32,
+    #[serde(default)]
+    pub spell_prot_interval: i32,
     /// Divine protection bought from priests (`u.ublessed`).
     pub blessed_ac: i32,
     pub encumbrance_warned: i32,

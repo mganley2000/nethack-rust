@@ -7,7 +7,7 @@ use crate::entity::{Buc, ObjLoc};
 use crate::game::{Act, Game, Occupation, OccupationKind};
 use crate::hero::HungerState;
 use crate::ids::ObjectId;
-use crate::naming::{an, plural};
+use crate::naming::an;
 
 /// Corpses that never rot.
 const NO_ROT: &[&str] = &["LICHEN", "LIZARD"];
@@ -57,7 +57,7 @@ impl Game {
         }
         let food = if self.obj(id).is_some_and(|o| o.quantity > 1) { self.split_object(id, 1) } else { id };
         if self.is_kind(food, "TIN") {
-            return self.eat_tin(food);
+            return self.start_tin(food);
         }
         let can_choke = self.hunger_state() == HungerState::Satiated;
         let corpse = self.obj(food).and_then(|o| if self.is_kind(food, "CORPSE") { o.corpse_of } else { None });
@@ -215,6 +215,16 @@ impl Game {
         let def = self.cat.monster(m).clone();
         let o = self.obj(food).cloned()?;
         let corpse_name = format!("{} corpse", def.name);
+        if !self.corpse_prefix(m) {
+            return None;
+        }
+        self.corpse_rot_bite(food, m, &o, &corpse_name)
+    }
+
+    /// `cprefx()`: cannibalism, petrification, and eating pets. Returns
+    /// false if the hero died.
+    pub(crate) fn corpse_prefix(&mut self, m: MonsterKind) -> bool {
+        let def = self.cat.monster(m).clone();
         let role = self.cat.roles[self.w.hero.role].name.clone();
         let race = self.cat.races[self.w.hero.race].clone();
         let same_race = self.cat.monster_id(&race.monster) == Some(m)
@@ -232,13 +242,19 @@ impl Game {
         if matches!(def.id.as_str(), "COCKATRICE" | "CHICKATRICE" | "MEDUSA") && !self.hero_has(Property::StoneRes) {
             self.msg("You turn to stone.");
             self.hero_dies(&format!("killed by tasting {} meat", def.name), EndKind::Died);
-            return None;
+            return false;
         }
         let pet_species = matches!(def.class, MonsterClass::Dog | MonsterClass::Feline) && def.has(MonFlag::Domestic);
         if pet_species && !cannibal_ok {
             self.msg(format!("You feel that eating the {} was a bad idea.", def.name));
             self.w.hero.props.intrinsic.insert(Property::AggravateMonster);
         }
+        true
+    }
+
+    /// The rot, acid and poison checks of `eatcorpse()`.
+    fn corpse_rot_bite(&mut self, food: ObjectId, m: MonsterKind, o: &crate::entity::Object, corpse_name: &str) -> Option<i32> {
+        let def = self.cat.monster(m).clone();
 
         let no_rot = NO_ROT.contains(&def.id.as_str()) || def.has(MonFlag::Acid);
         let mut rotted: i64 = 0;
@@ -311,7 +327,7 @@ impl Game {
     }
 
     /// `cpostfx()`: what finishing a corpse does.
-    fn corpse_after_meal(&mut self, m: MonsterKind) {
+    pub(crate) fn corpse_after_meal(&mut self, m: MonsterKind) {
         let def = self.cat.monster(m).clone();
         match def.id.as_str() {
             "NEWT" => {
@@ -397,24 +413,4 @@ impl Game {
         self.msg(text);
     }
 
-    /// Tins open in one turn here; the contents are the species' meat.
-    fn eat_tin(&mut self, tin: ObjectId) -> Act {
-        let species = self.obj(tin).and_then(|o| o.corpse_of);
-        self.msg("You succeed in opening the tin.");
-        match species {
-            Some(m) => {
-                let name = self.cat.monster(m).name.clone();
-                self.msg(format!("It smells like {}.", plural(&name)));
-                self.msg(format!("You consume some {name} meat."));
-                self.w.hero.nutrition += 50;
-                self.consume_food(tin);
-                self.corpse_after_meal(m);
-            }
-            None => {
-                self.msg("It turns out to be empty.");
-                self.consume_food(tin);
-            }
-        }
-        Act::Took
-    }
 }

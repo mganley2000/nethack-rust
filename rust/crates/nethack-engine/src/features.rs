@@ -1,6 +1,6 @@
 //! Dungeon features the hero can use: fountains and sinks
-//! (`src/fountain.c`), thrones (`src/sit.c`), altars and sacrifice
-//! (`src/pray.c`), and engravings (`src/engrave.c`).
+//! (`src/fountain.c`), thrones (`src/sit.c`), and altars and sacrifice
+//! (`src/pray.c`).
 
 use nethack_content::{ArtifactFlag, ArtifactKind, Attribute, MonFlag, ObjectClass, Property};
 
@@ -11,7 +11,7 @@ use crate::game::{Act, Confirm, Game};
 use crate::hero::Alignment;
 use crate::ids::ObjectId;
 use crate::naming::{an, capitalize};
-use crate::world::{Engraving, Terrain};
+use crate::world::Terrain;
 
 /// Sacrifice value at which the god's patience is fully restored (`MAXVALUE`).
 const MAXVALUE: i32 = 24;
@@ -517,73 +517,5 @@ impl Game {
             }
         }
         self.msg("The potions on the altar glow light blue.");
-    }
-
-    // ----- engraving -----
-
-    /// `E`: write in the dust with a fingertip.
-    pub(crate) fn engrave(&mut self, text: Option<String>) -> Act {
-        if self.levitating() {
-            self.msg("You can't reach the floor!");
-            return Act::Free;
-        }
-        let here = self.w.hero.pos;
-        if !self.lvl().terrain(here).is_floor() && !self.lvl().terrain(here).is_door() {
-            self.msg("You can't write on that.");
-            return Act::Free;
-        }
-        let Some(text) = text else {
-            return Act::Ask(Prompt { text: "What do you want to write in the dust here?".into(), kind: PromptKind::Text });
-        };
-        let text = text.trim().to_string();
-        if text.is_empty() {
-            self.msg("You write nothing.");
-            return Act::Free;
-        }
-        self.msg("You write in the dust with your fingertip.");
-        let lvl = self.lvl_mut();
-        lvl.engravings.retain(|e| e.pos != here);
-        lvl.engravings.push(Engraving { pos: here, text: text.clone() });
-        let turns = (text.len() as i32) / 10;
-        if turns > 0 {
-            self.make_helpless(turns, "You finish writing in the dust.");
-        }
-        Act::Took
-    }
-
-    /// Elbereth on the hero's square scares most monsters (`onscary()`).
-    pub(crate) fn hero_on_elbereth(&self) -> bool {
-        self.lvl().engraving_at(self.w.hero.pos).is_some_and(|e| e.text.to_lowercase().contains("elbereth"))
-    }
-
-    pub(crate) fn scared_by_elbereth(&self, id: crate::ids::MonsterId) -> bool {
-        let Some(m) = self.mon(id) else { return false };
-        let def = self.cat.monster(m.kind);
-        let immune = def.class == nethack_content::MonsterClass::Human
-            || def.id == "MINOTAUR"
-            || m.is_shopkeeper()
-            || matches!(m.role, crate::entity::MonsterRole::Priest { .. } | crate::entity::MonsterRole::Watchman)
-            || def.generated(nethack_content::GenFlag::Unique) && def.has(MonFlag::Pname);
-        !immune && self.hero_on_elbereth()
-    }
-
-    /// Fighting while standing on a dust engraving smudges it away.
-    pub(crate) fn wipe_engraving_here(&mut self) {
-        let here = self.w.hero.pos;
-        let erased = self.lvl().engraving_at(here).is_some();
-        if erased {
-            self.lvl_mut().engravings.retain(|e| e.pos != here);
-        }
-    }
-
-    /// Reading what is written where the hero stands.
-    pub(crate) fn read_engraving_here(&mut self) {
-        if self.blind() {
-            return;
-        }
-        if let Some(e) = self.lvl().engraving_at(self.w.hero.pos).cloned() {
-            self.msg("Something is written here in the dust.");
-            self.msg(format!("You read: \"{}\".", e.text));
-        }
     }
 }

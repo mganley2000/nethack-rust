@@ -41,7 +41,7 @@ fn random_command(g: &Game, rng: &mut Rng) -> Command {
         36 => Command::Offer(None),
         37 => Command::Pay,
         38 => Command::Sit,
-        39 => Command::Engrave(None),
+        39 => Command::Engrave { with: None, text: None },
         0 => Command::Search,
         1 => Command::Rest,
         2 => Command::PickUp(None),

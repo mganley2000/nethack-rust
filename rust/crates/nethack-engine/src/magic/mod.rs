@@ -6,6 +6,8 @@ mod spell;
 mod wish;
 mod zap;
 
+pub(crate) use zap::effect_name;
+
 use crate::game::Game;
 
 /// Spells that get the role's healing bonus (`spelheal`).

@@ -218,6 +218,7 @@ impl Game {
     /// Arrival effects of a step: shops and temples, traps, and noticing
     /// what lies here.
     fn after_hero_moved(&mut self, from: Pos, at: Pos) {
+        self.smudge_engravings(from, at);
         self.hero_crossed(from, at);
         let level = self.here();
         if self.lvl().trap_at(at).is_some() {

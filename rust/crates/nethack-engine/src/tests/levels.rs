@@ -163,7 +163,10 @@ fn the_quest_from_portal_to_bell() {
     g.give_hero(id);
     g.quest_event_artifact();
     assert_eq!(g.hero().quest, crate::hero::QuestStatus::ArtifactHeld);
+    let spot = g.free_spot_near(g.mon(leader).unwrap().pos).unwrap();
     g.w.hero.pos = spot;
+    g.update_vision();
+    let dir = spot.dir_to(g.mon(leader).unwrap().pos).unwrap();
     submit(&mut g, Command::Chat(Some(dir)));
     assert_eq!(g.hero().quest, crate::hero::QuestStatus::Completed);
     assert!(g.hero().inventory.iter().any(|o| g.is_kind(*o, "BELL_OF_OPENING")));

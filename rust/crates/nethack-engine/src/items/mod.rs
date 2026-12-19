@@ -8,6 +8,7 @@ mod eat;
 mod pickup;
 mod potion;
 mod scroll;
+mod tin;
 mod wear;
 
 use crate::command::{ItemOption, Prompt, PromptKind};

@@ -27,6 +27,18 @@ impl Game {
         for p in &ended {
             self.w.hero.props.timeouts.remove(p);
         }
+        let h = &mut self.w.hero;
+        if h.spell_prot_time > 0 {
+            h.spell_prot_time -= 1;
+            if h.spell_prot_time == 0 && h.protection > 0 {
+                h.spell_prot_time = h.spell_prot_interval;
+                h.protection -= 1;
+                let left = h.protection > 0;
+                if !self.blind() {
+                    self.msg(format!("The golden haze around you {}.", if left { "becomes less dense" } else { "disappears" }));
+                }
+            }
+        }
         let stoning = self.w.hero.props.timed(Property::Stoned);
         if (1..=4).contains(&stoning) {
             self.msg(STONING[stoning as usize]);

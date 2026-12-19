@@ -63,6 +63,7 @@ impl Game {
 
     /// `throw_obj()`: one or more shots from the stack at `id`.
     fn throw_object(&mut self, id: ObjectId, dir: Dir) {
+        self.wipe_engraving_here(2);
         let launched = self.launched(id);
         let qty = self.obj(id).map_or(1, |o| o.quantity);
         let mut shots = 1;

@@ -11,6 +11,7 @@ mod scaffold;
 mod skills;
 mod soak;
 mod space_hero;
+mod tins_engraving;
 mod verbs;
 mod world;
 

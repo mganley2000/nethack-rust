@@ -260,6 +260,8 @@ impl Game {
             held_by: None,
             quest: QuestStatus::NotStarted,
             protection: 0,
+            spell_prot_time: 0,
+            spell_prot_interval: 0,
             blessed_ac: 0,
             encumbrance_warned: 0,
             kills: 0,
@@ -298,6 +300,7 @@ impl Game {
             confirmed: Vec::new(),
             interrupted: false,
             deferred: None,
+            effect_took: false,
         };
 
         g.add_bones(cfg.bones.clone());

@@ -74,6 +74,38 @@ impl Game {
         Act::Took
     }
 
+    /// `cast_protection()`: less gain the more you have and the better
+    /// your natural AC; fades a point every 10 turns (20 at Expert).
+    fn cast_protection(&mut self) {
+        let mut l = self.w.hero.xlevel;
+        let mut loglev = 0;
+        while l > 0 {
+            loglev += 1;
+            l /= 2;
+        }
+        let prot = self.w.hero.protection;
+        let natac = (10 - (self.hero_ac() + prot)) / 10;
+        let gain = loglev - prot / (4 - natac.min(3));
+        if gain <= 0 {
+            self.msg("Your skin feels warm for a moment.");
+            return;
+        }
+        if !self.blind() {
+            self.msg(if prot > 0 {
+                "The golden haze around you becomes more dense."
+            } else {
+                "The air around you begins to shimmer with a golden haze."
+            });
+        }
+        let school = self.cat.object_id("SPE_PROTECTION").and_then(|k| self.cat.object(k).skill.clone()).unwrap_or_default();
+        let h = &mut self.w.hero;
+        h.protection += gain;
+        h.spell_prot_interval = if h.skills.level(&school) == crate::skills::EXPERT { 20 } else { 10 };
+        if h.spell_prot_time == 0 {
+            h.spell_prot_time = h.spell_prot_interval;
+        }
+    }
+
     /// Wizards with a high Intelligence burn less nutrition casting.
     fn casting_hunger(&self, energy: i32) -> i32 {
         let hunger = energy * 2;
@@ -162,16 +194,7 @@ impl Game {
                 let t = self.rng().rn1(15, 31);
                 self.w.hero.props.add_timeout(Property::Invis, t);
             }
-            "PROTECTION" => {
-                // Capped at log2(level)+1, the most one casting can give.
-                let cap = (32 - (self.w.hero.xlevel.max(1) as u32).leading_zeros()) as i32;
-                if self.w.hero.protection < cap {
-                    self.w.hero.protection += 1;
-                    self.msg("The air around you begins to shimmer with a golden haze.");
-                } else {
-                    self.msg("Your skin feels warm for a moment.");
-                }
-            }
+            "PROTECTION" => self.cast_protection(),
             "CONFUSE_MONSTER" => {
                 self.msg("Your hands begin to glow red.");
                 self.w.flags.confuse_touch = true;

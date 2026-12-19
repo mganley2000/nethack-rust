@@ -57,6 +57,7 @@ impl Game {
             },
             k if BAGS.contains(&k) => self.use_bag(id, target),
             "FIGURINE" => self.set_figurine(id),
+            "TINNING_KIT" => self.use_tinning_kit(id, target),
             "BLINDFOLD" | "TOWEL" | "LENSES" => self.put_on(Some(id)),
             "MIRROR" => {
                 self.msg(if self.blind() { "You can't see your face." } else { "You look as ugly as ever." });

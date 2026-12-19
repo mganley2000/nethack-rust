@@ -91,6 +91,23 @@ fn spell_skill_changes_success() {
 }
 
 #[test]
+fn spell_protection_fades() {
+    let (mut g, _) = new_game(3, "Valkyrie", false);
+    let h = &mut g.w.hero;
+    h.protection = 2;
+    h.spell_prot_interval = 10;
+    h.spell_prot_time = 1;
+    g.timeout_tick();
+    assert_eq!(g.w.hero.protection, 1);
+    assert!(g.events.iter().any(|e| matches!(e, GameEvent::Message(m) if m == "The golden haze around you becomes less dense.")));
+    for _ in 0..10 {
+        g.timeout_tick();
+    }
+    assert_eq!(g.w.hero.protection, 0);
+    assert!(g.events.iter().any(|e| matches!(e, GameEvent::Message(m) if m == "The golden haze around you disappears.")));
+}
+
+#[test]
 fn hits_train_the_weapon() {
     let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
     let ws = weapon_skill(&g);

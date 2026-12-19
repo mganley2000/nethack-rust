@@ -84,7 +84,7 @@ pub fn input(key: &KeyEvent) -> Input {
         'Z' => Command::Cast { spell: None, aim: None },
         'a' => Command::Apply { item: None, aim: None, target: None },
         'p' => Command::Pay,
-        'E' => Command::Engrave(None),
+        'E' => Command::Engrave { with: None, text: None },
         'F' => return Input::FightPrefix,
         '#' => return Input::Extended,
         'i' => return Input::Inventory,

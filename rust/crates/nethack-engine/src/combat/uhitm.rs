@@ -65,8 +65,9 @@ impl Game {
     pub(crate) fn hero_melee(&mut self, id: MonsterId) {
         let Some(m) = self.mon(id).cloned() else { return };
         let def = self.cat.monster(m.kind).clone();
+        self.hypocrite_check(id);
         self.wake_monster(id);
-        self.wipe_engraving_here();
+        self.wipe_engraving_here(3);
         if m.is_tame() {
             // abuse_dog(): hitting a pet wears its loyalty thin.
             if let Some(mm) = self.mon_mut(id) {

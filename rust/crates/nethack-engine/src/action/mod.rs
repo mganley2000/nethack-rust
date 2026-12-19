@@ -51,7 +51,7 @@ impl Game {
             Offer(item) => self.offer(item),
             Pay => self.pay(),
             Sit => self.sit(),
-            Engrave(text) => self.engrave(text),
+            Engrave { with, text } => self.engrave(with, text),
             Enhance(pick) => self.enhance(pick),
             Choose(_) | Cancel => Act::Free,
         }
@@ -82,6 +82,13 @@ impl Game {
                 left <= 0
             }
             OccupationKind::Wearing { .. } | OccupationKind::TakingOff { .. } => left <= 0,
+            OccupationKind::Engraving { .. } => self.engrave_tick(),
+            OccupationKind::OpeningTin { tin, give_up } => {
+                if left <= 0 {
+                    self.open_tin_done(tin, give_up);
+                }
+                left <= 0
+            }
         };
         if done {
             self.w.occupation = None;

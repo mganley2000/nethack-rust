@@ -147,12 +147,12 @@ impl Game {
 
     // ----- the Oracle -----
 
-    fn data_file_lines(&self, name: &str) -> Vec<String> {
+    pub(crate) fn data_file_lines(&self, name: &str) -> Vec<String> {
         let Some(dir) = self.data_dir() else { return Vec::new() };
         std::fs::read_to_string(dir.join(name)).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()
     }
 
-    fn random_rumor(&mut self) -> String {
+    pub(crate) fn random_rumor(&mut self) -> String {
         let lines: Vec<String> = self.data_file_lines("rumors.tru").into_iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).collect();
         match self.rng().choose(&lines) {
             Some(l) => l.clone(),

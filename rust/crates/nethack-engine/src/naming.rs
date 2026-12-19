@@ -181,7 +181,7 @@ impl Game {
                 match (def.id.as_str(), species) {
                     ("CORPSE", Some(s)) => format!("{s} corpse"),
                     ("EGG", Some(s)) if known => format!("{s} egg"),
-                    ("TIN", Some(s)) if o.known => format!("tin of {s} meat"),
+                    ("TIN", _) if o.known => self.tin_name(o),
                     _ => actual,
                 }
             }

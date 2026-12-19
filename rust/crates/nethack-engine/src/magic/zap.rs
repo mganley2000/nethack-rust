@@ -104,10 +104,7 @@ impl Game {
             return Act::Took;
         }
         if self.obj(id).is_some_and(|o| o.buc == Buc::Cursed) && self.rng().rn2(100) == 0 {
-            self.msg("The wand suddenly explodes!");
-            let d = self.rng().d(spe.max(0) + 2, 6);
-            self.destroy_object(id);
-            self.hurt_hero(d, "exploding wand");
+            self.wand_explodes(id, spe);
             return Act::Took;
         }
         let obvious = if effect == "WISHING" {
@@ -132,8 +129,17 @@ impl Game {
         Act::Took
     }
 
+    /// `wand_explode()` for a cursed wand's backfire; `spe` is its charge
+    /// count before the zap.
+    pub(crate) fn wand_explodes(&mut self, id: ObjectId, spe: i32) {
+        self.msg("The wand suddenly explodes!");
+        let d = self.rng().d(spe.max(0) + 2, 6);
+        self.destroy_object(id);
+        self.hurt_hero(d, "exploding wand");
+    }
+
     /// `zappable()`: spend a charge, maybe wresting the last one.
-    fn use_charge(&mut self, id: ObjectId) -> bool {
+    pub(crate) fn use_charge(&mut self, id: ObjectId) -> bool {
         let spe = self.obj(id).map_or(-1, |o| o.spe);
         if spe < 0 || (spe == 0 && self.rng().rn2(121) != 0) {
             return false;

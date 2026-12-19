@@ -11,6 +11,7 @@ pub mod asks;
 mod combat;
 pub mod command;
 mod effects;
+pub mod engrave;
 pub mod entity;
 pub mod event;
 mod features;

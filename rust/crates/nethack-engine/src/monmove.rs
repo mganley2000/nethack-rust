@@ -50,6 +50,7 @@ impl Game {
         if m.frozen > 0 {
             return;
         }
+        self.wipe_engraving_at(m.pos, 1, false);
         let hero = self.w.hero.pos;
         let adjacent = m.pos.is_adjacent(hero);
         if m.trapped.is_some() {

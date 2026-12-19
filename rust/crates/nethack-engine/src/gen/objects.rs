@@ -134,9 +134,13 @@ impl Game {
                 }
             }
             ObjectClass::Food => {
-                if def.id == "CORPSE" || def.id == "EGG" || def.id == "TIN" {
+                if def.id == "CORPSE" || def.id == "EGG" {
                     let m = self.random_monster_kind(false);
                     self.obj_mut(id).expect("obj").corpse_of = m;
+                }
+                if def.id == "TIN" {
+                    self.init_tin(id);
+                    self.bless_or_curse(id, 10);
                 }
                 if matches!(def.id.as_str(), "KELP_FROND" | "SPRIG_OF_WOLFSBANE" | "CLOVE_OF_GARLIC" | "APPLE" | "CARROT")
                     && self.rng().rn2(6) == 0

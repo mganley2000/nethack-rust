@@ -20,6 +20,7 @@ impl Game {
             self.msg("You're floating in the air; you can't kick.");
             return Act::Free;
         }
+        self.wipe_engraving_here(2);
         let target = self.w.hero.pos.step(dir);
         let con = self.w.hero.attr(Attribute::Con);
         if let Some(m) = self.monster_at(target) {

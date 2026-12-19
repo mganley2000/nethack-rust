@@ -40,6 +40,9 @@ impl Game {
                     }
                     self.continue_occupation();
                     self.w.hero.movement -= NORMAL_SPEED;
+                    if self.deferred.is_some() {
+                        return;
+                    }
                     continue;
                 }
                 self.update_vision();
@@ -154,6 +157,11 @@ impl Game {
                 self.w.hero.spells[i].retention -= 1;
             }
         }
+        let dex = self.w.hero.attr(nethack_content::Attribute::Dex);
+        if self.rng().rn2(40 + dex * 3) == 0 {
+            let n = self.rng().rnd(3);
+            self.wipe_engraving_here(n);
+        }
         self.shop_upkeep();
     }
 
@@ -230,7 +238,14 @@ impl Game {
                 OccupationKind::Searching => "searching",
                 OccupationKind::Studying { .. } => "studying",
                 OccupationKind::PickingLock { .. } => "picking the lock",
+                OccupationKind::Engraving { .. } => "engraving",
                 OccupationKind::Wearing { .. } | OccupationKind::TakingOff { .. } => "dressing",
+                OccupationKind::OpeningTin { tin, .. } => {
+                    if self.obj(tin).is_some_and(|o| o.loc == crate::entity::ObjLoc::Limbo) {
+                        self.give_hero(tin);
+                    }
+                    "opening the tin"
+                }
                 OccupationKind::Praying { .. } => return,
             };
             self.msg(format!("You stop {what}."));

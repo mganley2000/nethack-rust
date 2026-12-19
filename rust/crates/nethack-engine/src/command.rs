@@ -47,7 +47,9 @@ pub enum Command {
     Pray,
     Sit,
     Chat(Option<Dir>),
-    Engrave(Option<String>),
+    /// `with`: an inventory letter, or `-` for fingers. `text` skips the
+    /// question about what to write.
+    Engrave { with: Option<char>, text: Option<String> },
     /// `#enhance`: advance a skill (index into [`crate::skills::SKILLS`]).
     Enhance(Option<usize>),
     Choose(Choice),
@@ -109,7 +111,10 @@ impl Command {
             Eat(None) => Eat(Some(item(&c)?)),
             Quaff(None) => Quaff(Some(item(&c)?)),
             Offer(None) => Offer(Some(item(&c)?)),
-            Engrave(None) => Engrave(Some(text(&c)?)),
+            Engrave { with: None, text: t } => match c {
+                Choice::Index(n) => Engrave { with: Some(char::from_u32(n as u32)?), text: t },
+                _ => return None,
+            },
             Read { item: None, target, text: t } => Read { item: Some(item(&c)?), target, text: t },
             Read { item: Some(i), target: None, text: t } if item(&c).is_some() => {
                 Read { item: Some(i), target: item(&c), text: t }

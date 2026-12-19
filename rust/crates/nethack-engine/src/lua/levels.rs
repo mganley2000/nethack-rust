@@ -16,7 +16,7 @@ use super::selection::{self, as_sel};
 use crate::geom::{Pos, COLNO, ROWNO};
 use crate::mapgen::{cave, maze, rooms};
 use crate::rng::Rng;
-use crate::world::{DoorState, Engraving, Level, LevelKey, Room, RoomKind, ShopKind, Stairway, Terrain, TrapKind, WallKind};
+use crate::world::{DoorState, EngraveKind, Engraving, Level, LevelKey, Room, RoomKind, ShopKind, Stairway, Terrain, TrapKind, WallKind};
 
 /// An inclusive rectangle of absolute map squares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -780,11 +780,18 @@ fn des_altar(st: &St, v: Vec<Value>) {
 
 fn des_engraving(st: &St, v: Vec<Value>) {
     let mut s = st.borrow_mut();
-    let (pos, text) = match v.first() {
-        Some(Value::Table(t)) if tstr(t, "text").is_some() => (table_coord(t), tstr(t, "text")),
-        _ => (trailing_pos(&v, 0), v.iter().rev().find_map(str_of)),
+    let (pos, text, kind) = match v.first() {
+        Some(Value::Table(t)) if tstr(t, "text").is_some() => {
+            (table_coord(t), tstr(t, "text"), tstr(t, "type").and_then(|k| EngraveKind::from_script(&k)))
+        }
+        _ => {
+            let strings: Vec<String> = v.iter().filter_map(str_of).collect();
+            let kind = if strings.len() > 1 { EngraveKind::from_script(&strings[0]) } else { None };
+            (trailing_pos(&v, 0), strings.last().cloned(), kind)
+        }
     };
     let Some(text) = text else { return };
+    let kind = kind.unwrap_or_default();
     let p = match pos {
         Some((x, y)) => Some(s.abs(x, y)),
         None => {
@@ -794,7 +801,7 @@ fn des_engraving(st: &St, v: Vec<Value>) {
     };
     if let Some(p) = p {
         s.level.engravings.retain(|e| e.pos != p);
-        s.level.engravings.push(Engraving { pos: p, text });
+        s.level.engravings.push(Engraving { pos: p, text, kind });
     }
 }
 
@@ -814,7 +821,7 @@ fn des_grave(st: &St, v: Vec<Value>) {
     if let Some(p) = p {
         s.level.set_terrain(p, Terrain::Grave);
         if let Some(text) = text {
-            s.level.engravings.push(Engraving { pos: p, text });
+            s.level.engravings.push(Engraving { pos: p, text, kind: EngraveKind::Headstone });
         }
     }
 }

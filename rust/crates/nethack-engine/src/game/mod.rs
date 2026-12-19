@@ -135,6 +135,17 @@ pub enum OccupationKind {
     Studying { book: ObjectId },
     /// Percent chance each turn to (un)lock the door at `target`.
     PickingLock { target: crate::geom::Pos, lock: bool, chance: i32 },
+    /// `give_up`: the tin needs more than the 50 turns `opentin()` allows.
+    OpeningTin { tin: ObjectId, give_up: bool },
+    /// Writing `text` from character `next`; `stylus` is `None` for fingers.
+    Engraving {
+        text: String,
+        next: usize,
+        stylus: Option<ObjectId>,
+        kind: crate::world::EngraveKind,
+        pos: crate::geom::Pos,
+        actions: u32,
+    },
 }
 
 /// The result of one command.
@@ -168,12 +179,14 @@ pub struct Game {
     pub(crate) interrupted: bool,
     /// A prompt an effect asked for, not yet shown.
     pub(crate) deferred: Option<(Prompt, crate::asks::PendingEffect)>,
+    /// Set by an effect's answer that itself takes the hero's move.
+    pub(crate) effect_took: bool,
 }
 
 impl Game {
     /// A game around restored state; vision is recomputed by the caller.
     pub(crate) fn from_world(w: World, cat: Arc<Catalog>) -> Game {
-        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false, deferred: None }
+        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false, deferred: None, effect_took: false }
     }
 
     pub fn catalog(&self) -> &Catalog {
@@ -293,6 +306,7 @@ impl Game {
     /// Answer an effect's question, then let the held turn finish.
     fn settle(&mut self, cmd: Command, effect: crate::asks::PendingEffect, answer: Option<Choice>, took: bool) {
         self.resolve_effect(effect, answer);
+        let took = took || std::mem::take(&mut self.effect_took);
         if self.hold_for_effect(&cmd, took) {
             return;
         }

@@ -112,8 +112,11 @@ fn kicking_doors_and_walls() {
 #[test]
 fn elbereth_scares_but_fighting_smudges_it() {
     let mut g = arena("Valkyrie", ROOM);
-    let out = submit(&mut g, Command::Engrave(None));
-    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.kind == PromptKind::Text));
+    let out = submit(&mut g, Command::Engrave { with: None, text: None });
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if matches!(p.kind, PromptKind::Menu { .. })));
+    let out = choose(&mut g, Choice::Index('-' as usize)).unwrap();
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.kind == PromptKind::Text), "{:?}", out.state);
+    assert!(said(&out, "You write in the dust with your fingertip."), "{:?}", messages(&out));
     choose(&mut g, Choice::Text("Elbereth".into())).unwrap();
     assert!(g.hero_on_elbereth());
     let east = g.hero().pos.step(Dir::E);
@@ -325,13 +328,14 @@ fn quest_leaders_check_readiness() {
     let east = g.hero().pos.step(Dir::E);
     let leader = monster(&mut g, "NORN", east, true);
     g.mon_mut(leader).unwrap().role = MonsterRole::QuestLeader;
+    g.mon_mut(leader).unwrap().frozen = 100;
     let out = submit(&mut g, Command::Chat(Some(Dir::E)));
     assert!(messages(&out).iter().any(|m| m.contains("not yet ready")), "{:?}", messages(&out));
     assert_eq!(g.hero().quest, QuestStatus::Rejected);
     g.w.hero.xlevel = 14;
     g.w.hero.alignment_record = 20;
-    submit(&mut g, Command::Chat(Some(Dir::E)));
-    assert_eq!(g.hero().quest, QuestStatus::Assigned);
+    let out = submit(&mut g, Command::Chat(Some(Dir::E)));
+    assert_eq!(g.hero().quest, QuestStatus::Assigned, "{:?}", messages(&out));
 }
 
 // ----- pets -----

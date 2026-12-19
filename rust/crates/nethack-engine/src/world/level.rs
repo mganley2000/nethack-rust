@@ -173,6 +173,35 @@ pub struct Altar {
 pub struct Engraving {
     pub pos: Pos,
     pub text: String,
+    #[serde(default)]
+    pub kind: EngraveKind,
+}
+
+/// How an engraving was made (`DUST` .. `HEADSTONE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum EngraveKind {
+    #[default]
+    Dust,
+    Engrave,
+    Burn,
+    Mark,
+    Blood,
+    Headstone,
+}
+
+impl EngraveKind {
+    /// The names level scripts use.
+    pub fn from_script(s: &str) -> Option<EngraveKind> {
+        Some(match s {
+            "dust" => EngraveKind::Dust,
+            "engrave" => EngraveKind::Engrave,
+            "burn" => EngraveKind::Burn,
+            "mark" => EngraveKind::Mark,
+            "blood" => EngraveKind::Blood,
+            "headstone" => EngraveKind::Headstone,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
