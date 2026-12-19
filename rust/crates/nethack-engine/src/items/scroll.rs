@@ -36,22 +36,12 @@ impl Game {
             return Act::Free;
         }
         let kind_id = self.otyp(id).map(|k| self.cat.object(k).id.clone()).unwrap_or_default();
-        // Scrolls that need an answer ask before they are used up.
-        match kind_id.as_str() {
-            "SCR_IDENTIFY" if target.is_none() && known => {
-                if let Some(p) = self.identify_prompt(Some(id)) {
-                    return Act::Ask(p);
-                }
+        // Charging asks before the scroll is used up; identify and genocide
+        // ask afterwards, from the effect.
+        if kind_id == "SCR_CHARGING" && target.is_none() && known && !self.confused() {
+            if let Some(p) = self.charging_prompt() {
+                return Act::Ask(p);
             }
-            "SCR_CHARGING" if target.is_none() && known && !self.confused() => {
-                if let Some(p) = self.charging_prompt() {
-                    return Act::Ask(p);
-                }
-            }
-            "SCR_GENOCIDE" if text.is_none() && known => {
-                return Act::Ask(Prompt { text: "What monster do you want to genocide? [type the name]".into(), kind: PromptKind::Text });
-            }
-            _ => {}
         }
         let scroll = if self.obj(id).is_some_and(|o| o.quantity > 1) { self.split_object(id, 1) } else { id };
         self.detach_object(scroll);
@@ -62,22 +52,6 @@ impl Game {
         }
         self.destroy_object(scroll);
         Act::Took
-    }
-
-    fn identify_prompt(&mut self, except: Option<ObjectId>) -> Option<Prompt> {
-        let options: Vec<ItemOption> = self
-            .w
-            .hero
-            .inventory
-            .iter()
-            .copied()
-            .filter(|o| Some(*o) != except && !self.fully_identified(*o))
-            .filter_map(|o| Some(ItemOption { id: o, letter: self.obj(o)?.inv_letter?, label: self.doname(o) }))
-            .collect();
-        if options.is_empty() {
-            return None;
-        }
-        Some(Prompt { text: "What would you like to identify first?".into(), kind: PromptKind::Item { options } })
     }
 
     fn chargeable(&self, id: ObjectId) -> bool {
@@ -118,27 +92,15 @@ impl Game {
                     self.msg("You identify this as an identify scroll.");
                     return true;
                 }
-                let all = blessed && self.rng().rn2(5) == 0;
-                let pick = target.filter(|t| self.carried(*t));
-                match (all, pick) {
-                    (true, _) => {
-                        for i in self.w.hero.inventory.clone() {
-                            self.identify(i);
-                        }
-                        self.msg("You identify everything you carry.");
+                // How many to identify; 0 is everything (`seffect_identify()`).
+                let mut count = 1;
+                if blessed || (!cursed && self.rng().rn2(5) == 0) {
+                    count = self.rng().rn2(5) as u32;
+                    if count == 1 && blessed && self.luck() > 0 {
+                        count += 1;
                     }
-                    (false, Some(t)) => {
-                        self.identify(t);
-                        self.print_inventory_line(t);
-                    }
-                    (false, None) => match self.w.hero.inventory.iter().copied().find(|i| !self.fully_identified(*i)) {
-                        Some(t) => {
-                            self.identify(t);
-                            self.print_inventory_line(t);
-                        }
-                        None => self.msg("You have already identified all of your possessions."),
-                    },
                 }
+                self.request_identify(count);
             }
             "SCR_ENCHANT_WEAPON" => {
                 let Some(w) = self.w.hero.equipment.weapon else {
@@ -257,7 +219,10 @@ impl Game {
                     self.create_monster_near(hero);
                 }
             }
-            "SCR_GENOCIDE" => return self.genocide_by_name(text.unwrap_or_default(), cursed),
+            "SCR_GENOCIDE" => {
+                let _ = text;
+                self.request_genocide(blessed, cursed);
+            }
             "SCR_CONFUSE_MONSTER" => {
                 if cursed {
                     self.msg("Your hands twitch.");
@@ -410,18 +375,20 @@ impl Game {
         }
     }
 
-    fn genocide_by_name(&mut self, name: String, cursed: bool) -> bool {
+    /// Genocide one species by name. False if the answer named nothing
+    /// that can be genocided, so the prompt should ask again.
+    pub(crate) fn genocide_by_name(&mut self, name: String, cursed: bool) -> bool {
         let wanted = name.trim().to_lowercase();
         let singular = wanted.trim_end_matches('s');
         let kind = self.cat.monster_named(&wanted).or_else(|| self.cat.monster_named(singular));
         let Some(kind) = kind else {
             self.msg("Such creatures do not exist in this world.");
-            return true;
+            return false;
         };
         let def = self.cat.monster(kind).clone();
         if !def.generated(nethack_content::GenFlag::Genocidable) {
             self.msg(format!("You aren't permitted to genocide such {}.", plural(&def.name)));
-            return true;
+            return false;
         }
         if cursed {
             let hero = self.w.hero.pos;

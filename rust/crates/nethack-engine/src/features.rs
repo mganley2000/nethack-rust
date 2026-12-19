@@ -84,7 +84,14 @@ impl Game {
             23 => {
                 self.msg("You unleash a water demon!");
                 if let (Some(k), Some(p)) = (self.cat.monster_id("WATER_DEMON"), self.free_spot_near(hero)) {
-                    self.make_monster(k, p, crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), ..Default::default() });
+                    // dowaterdemon(): a grateful demon grants a wish and leaves.
+                    let grateful = self.rng().rnd(100) > 80 + self.difficulty();
+                    if grateful {
+                        self.msg("Grateful for his release, he grants you a wish!");
+                        self.request_wish();
+                    } else {
+                        self.make_monster(k, p, crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), ..Default::default() });
+                    }
                 }
             }
             24 => {
@@ -228,9 +235,12 @@ impl Game {
                 self.msg("You feel a strange sense of loss.");
             }
             6 => {
-                // Vanilla grants a wish here; #sit has no text to wish with.
-                self.msg("You feel your luck is changing.");
-                self.w.hero.luck += 1;
+                if self.luck() + self.rng().rn2(5) < 0 {
+                    self.msg("You feel your luck is changing.");
+                    self.w.hero.luck += 1;
+                } else {
+                    self.request_wish();
+                }
             }
             7 => {
                 self.msg("You hear a voice echo:");
@@ -241,8 +251,10 @@ impl Game {
                 }
             }
             8 => {
-                self.msg("You feel your luck is changing.");
-                self.w.hero.luck += 1;
+                let title = if self.w.hero.gender == crate::hero::Gender::Female { "Dame" } else { "Sire" };
+                self.msg("A voice echoes:");
+                self.msg(format!("\"By thine Imperious order, {title}...\""));
+                self.request_genocide(false, false);
             }
             9 => {
                 self.msg("A curse upon thee for sitting upon this most holy throne!");

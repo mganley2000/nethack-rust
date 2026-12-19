@@ -8,7 +8,7 @@ use crate::game::Game;
 use crate::naming::{an, capitalize};
 
 impl Game {
-    fn polymorph_ok(&self, k: MonsterKind) -> bool {
+    pub(crate) fn polymorph_ok(&self, k: MonsterKind) -> bool {
         let d = self.cat.monster(k);
         !d.has(MonFlag::NoPoly) && !d.generated(GenFlag::Unique) && !self.w.genocided.contains(&k) && d.id != "STRANGE_OBJECT"
     }
@@ -19,13 +19,23 @@ impl Game {
             self.msg("You fail to transform!");
             return;
         }
+        if self.hero_has(Property::PolymorphControl) {
+            let prompt = crate::command::Prompt { text: "Become what kind of monster? [type the name]".into(), kind: crate::command::PromptKind::Text };
+            self.ask(prompt, crate::asks::PendingEffect::PolymorphControl { tries: 0 });
+            return;
+        }
         let con = self.w.hero.attr(Attribute::Con);
-        if !self.hero_has(Property::PolymorphControl) && self.rng().rn2(20) > con {
+        if self.rng().rn2(20) > con {
             self.msg("You shudder for a moment.");
             let d = self.rng().rnd(30);
             self.hurt_hero(d, "system shock");
             return;
         }
+        self.random_polymorph();
+    }
+
+    /// A random new form, or a new body of the hero's own kind.
+    pub(crate) fn random_polymorph(&mut self) {
         let n = self.cat.monsters.len() as i32;
         let mut pick = None;
         for _ in 0..200 {
@@ -66,7 +76,8 @@ impl Game {
         let hp = if lvl == 0 { self.rng().rnd(4) } else { self.rng().d(lvl, 8) };
         let turns = self.rng().rn1(500, 500);
         self.w.hero.polymorph = Some(PolyForm { kind: k, hp: hp.max(1), hpmax: hp.max(1), turns_left: turns });
-        self.msg(format!("You turn into {}!", an(&def.name)));
+        let gendered = if self.w.hero.gender == Gender::Female { def.female_name.clone() } else { def.male_name.clone() };
+        self.msg(format!("You turn into {}!", an(&gendered.unwrap_or_else(|| def.name.clone()))));
         let eq = self.w.hero.equipment.clone();
         let pos = self.w.hero.pos;
         if def.size > Size::Medium {

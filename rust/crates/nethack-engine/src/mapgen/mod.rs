@@ -210,7 +210,7 @@ impl Game {
 
     /// Gnomes, dwarves, and hobbits of the Mines filler (`minefill.lua`).
     fn spawn_mines_dweller(&mut self, p: Pos) {
-        const DWELLERS: [&str; 5] = ["GNOME", "GNOME", "GNOME_LORD", "DWARF", "HOBBIT"];
+        const DWELLERS: [&str; 5] = ["GNOME", "GNOME", "GNOME_LEADER", "DWARF", "HOBBIT"];
         let pick = DWELLERS[self.rng().rn2(DWELLERS.len() as i32) as usize];
         if let Some(kind) = self.cat.monster_id(pick) {
             self.make_monster(kind, p, MakeOpts::random());

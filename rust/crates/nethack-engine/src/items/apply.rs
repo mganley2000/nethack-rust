@@ -3,7 +3,7 @@
 use nethack_content::{Attribute, ObjectClass, Property};
 
 use crate::action::{direction_prompt, Arrival};
-use crate::command::{ItemOption, Prompt, PromptKind};
+use crate::command::{Prompt, PromptKind};
 use crate::entity::Buc;
 use crate::event::GameEvent;
 use crate::game::{Act, Game, Occupation, OccupationKind};
@@ -388,42 +388,30 @@ impl Game {
         Act::Took
     }
 
-    /// Put something into a carried bag, or take everything out.
+    /// `use_container()`: a menu to take things out or put things in.
     fn use_bag(&mut self, bag: ObjectId, target: Option<ObjectId>) -> Act {
-        let Some(item) = target else {
-            let mut options = Vec::new();
-            let has_contents = self.obj(bag).is_some_and(|o| !o.contents.is_empty());
-            if has_contents {
-                options.push(ItemOption { id: bag, letter: '<', label: "take everything out".into() });
+        match target {
+            Some(item) => {
+                self.put_into_bag(bag, item);
             }
-            for o in self.w.hero.inventory.clone() {
-                if o != bag && !self.w.hero.equipment.worn().contains(&o) {
-                    if let Some(letter) = self.obj(o).and_then(|x| x.inv_letter) {
-                        options.push(ItemOption { id: o, letter, label: self.doname(o) });
-                    }
-                }
-            }
-            if options.is_empty() {
-                self.msg(format!("{} is empty.", capitalize(&self.your_obj(bag))));
-                return Act::Free;
-            }
-            return Act::Ask(Prompt { text: format!("What do you want to put in {}?", self.your_obj(bag)), kind: PromptKind::Item { options } });
-        };
-        if item == bag {
-            let contents = self.obj(bag).map(|o| o.contents.clone()).unwrap_or_default();
-            for c in contents {
-                let held = self.give_hero(c);
-                self.print_inventory_line(held);
-            }
-            return Act::Took;
+            None => self.request_bag_action(bag),
         }
-        if !self.carried(item) || self.w.hero.equipment.worn().contains(&item) {
+        Act::Took
+    }
+
+    /// Put one item into a carried container, with the bag of holding's
+    /// dangers (`in_container()`).
+    pub(crate) fn put_into_bag(&mut self, bag: ObjectId, item: ObjectId) {
+        if item == bag || !self.carried(item) {
+            return;
+        }
+        if self.w.hero.equipment.worn().contains(&item) {
             self.msg("You cannot stash something you are wearing.");
-            return Act::Free;
+            return;
         }
         if self.w.hero.equipment.weapon == Some(item) && self.welded(item) {
             self.msg(format!("{} is welded to your hand!", capitalize(&self.your_obj(item))));
-            return Act::Free;
+            return;
         }
         let holding = self.is_kind(bag, "BAG_OF_HOLDING");
         let dangerous = self.is_kind(item, "BAG_OF_HOLDING") || self.is_kind(item, "WAN_CANCELLATION") || self.is_kind(item, "BAG_OF_TRICKS");
@@ -433,11 +421,10 @@ impl Game {
             self.destroy_object(bag);
             let d = self.rng().d(6, 6);
             self.hurt_hero(d, "magical explosion");
-            return Act::Took;
+            return;
         }
         let name = self.doname(item);
         self.put_in_container(item, bag);
         self.msg(format!("You put {name} into {}.", self.your_obj(bag)));
-        Act::Took
     }
 }

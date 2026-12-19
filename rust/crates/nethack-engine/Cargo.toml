@@ -11,3 +11,4 @@ nethack-content.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 mlua.workspace = true
+flate2.workspace = true

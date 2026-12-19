@@ -7,6 +7,7 @@
 //! or renders anything itself.
 
 mod action;
+pub mod asks;
 mod combat;
 pub mod command;
 mod effects;

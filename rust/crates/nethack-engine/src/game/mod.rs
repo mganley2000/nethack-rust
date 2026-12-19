@@ -90,6 +90,10 @@ pub struct Pending {
     pub confirmed: Vec<Confirm>,
     /// Set when the open prompt is a yes/no for this confirmation.
     pub asking: Option<Confirm>,
+    /// Set when an effect inside the action asked; `took` is whether the
+    /// action spends a move once the effect is settled.
+    #[serde(default)]
+    pub effect: Option<(crate::asks::PendingEffect, bool)>,
 }
 
 /// Questions an action may ask before committing.
@@ -105,6 +109,8 @@ pub enum Confirm {
     Pray,
     Donate,
     Consult,
+    /// Answered no to a shopkeeper's offer: drop the item without selling.
+    KeepUnsold,
 }
 
 /// A multi-turn action in progress (`occupation`).
@@ -148,9 +154,6 @@ pub(crate) enum Act {
     Took,
     /// Needs more input before it can proceed.
     Ask(Prompt),
-    /// Needs input, and the answer completes this command instead (a wish
-    /// that was not understood is asked again with its text slot empty).
-    AskFor(Prompt, Box<Command>),
     /// Needs a yes/no before committing.
     Confirm(Confirm, String),
 }
@@ -163,12 +166,14 @@ pub struct Game {
     pub(crate) confirmed: Vec<Confirm>,
     /// Hero took damage or saw a threat; stops occupations.
     pub(crate) interrupted: bool,
+    /// A prompt an effect asked for, not yet shown.
+    pub(crate) deferred: Option<(Prompt, crate::asks::PendingEffect)>,
 }
 
 impl Game {
     /// A game around restored state; vision is recomputed by the caller.
     pub(crate) fn from_world(w: World, cat: Arc<Catalog>) -> Game {
-        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false }
+        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false, deferred: None }
     }
 
     pub fn catalog(&self) -> &Catalog {
@@ -200,9 +205,12 @@ impl Game {
         match (&self.w.state, cmd) {
             (TurnState::GameOver(_), _) => return Err(CommandError::GameOver),
             (TurnState::NeedChoice(_), Command::Cancel) => {
-                self.w.pending = None;
+                let pending = self.w.pending.take();
                 self.w.state = TurnState::Idle;
-                self.msg("Never mind.");
+                match pending.and_then(|p| p.effect.map(|e| (p.command, e))) {
+                    Some((command, (effect, took))) => self.settle(command, effect, None, took),
+                    None => self.msg("Never mind."),
+                }
             }
             (TurnState::NeedChoice(prompt), Command::Choose(choice)) => {
                 let prompt = prompt.clone();
@@ -212,10 +220,15 @@ impl Game {
                     return Err(CommandError::InvalidChoice);
                 }
                 self.w.state = TurnState::Idle;
-                if let Some(key) = pending.asking {
+                if let Some((effect, took)) = pending.effect {
+                    self.settle(pending.command, effect, Some(choice), took);
+                } else if let Some(key) = pending.asking {
+                    let mut confirmed = pending.confirmed;
                     if choice == Choice::Yes {
-                        let mut confirmed = pending.confirmed;
                         confirmed.push(key);
+                        self.run(pending.command, confirmed);
+                    } else if key == Confirm::SellItem {
+                        confirmed.push(Confirm::KeepUnsold);
                         self.run(pending.command, confirmed);
                     } else {
                         self.msg("Never mind.");
@@ -242,23 +255,51 @@ impl Game {
         self.confirmed = confirmed;
         self.interrupted = false;
         let act = self.perform(cmd.clone());
+        if self.hold_for_effect(&cmd, act == Act::Took) {
+            self.confirmed.clear();
+            self.update_vision();
+            return;
+        }
         match act {
             Act::Free => {}
             Act::Took => self.end_hero_action(),
             Act::Ask(prompt) => {
-                self.w.pending = Some(Pending { command: cmd, confirmed: self.confirmed.clone(), asking: None });
-                self.w.state = TurnState::NeedChoice(prompt);
-            }
-            Act::AskFor(prompt, next) => {
-                self.w.pending = Some(Pending { command: *next, confirmed: self.confirmed.clone(), asking: None });
+                self.w.pending = Some(Pending { command: cmd.clone(), confirmed: self.confirmed.clone(), asking: None, effect: None });
                 self.w.state = TurnState::NeedChoice(prompt);
             }
             Act::Confirm(key, text) => {
-                self.w.pending = Some(Pending { command: cmd, confirmed: self.confirmed.clone(), asking: Some(key) });
+                self.w.pending = Some(Pending { command: cmd.clone(), confirmed: self.confirmed.clone(), asking: Some(key), effect: None });
                 self.w.state = TurnState::NeedChoice(Prompt { text, kind: PromptKind::YesNo });
             }
         }
+        // Effects during the monsters' turns (polymorph, say) ask too.
+        self.hold_for_effect(&cmd, false);
         self.confirmed.clear();
+        self.update_vision();
+    }
+
+    /// If an effect asked a question, open it and hold the rest of the
+    /// turn. Returns whether it did.
+    fn hold_for_effect(&mut self, cmd: &Command, took: bool) -> bool {
+        let Some((prompt, effect)) = self.deferred.take() else { return false };
+        if self.is_over() {
+            return false;
+        }
+        self.w.pending = Some(Pending { command: cmd.clone(), confirmed: Vec::new(), asking: None, effect: Some((effect, took)) });
+        self.w.state = TurnState::NeedChoice(prompt);
+        true
+    }
+
+    /// Answer an effect's question, then let the held turn finish.
+    fn settle(&mut self, cmd: Command, effect: crate::asks::PendingEffect, answer: Option<Choice>, took: bool) {
+        self.resolve_effect(effect, answer);
+        if self.hold_for_effect(&cmd, took) {
+            return;
+        }
+        if took && !self.is_over() {
+            self.end_hero_action();
+            self.hold_for_effect(&cmd, false);
+        }
         self.update_vision();
     }
 

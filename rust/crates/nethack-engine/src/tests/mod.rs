@@ -1,6 +1,7 @@
 //! Transcript tests: scripted commands against small drawn maps, checked
 //! against the events and view they produce.
 
+mod catalog_ids;
 mod dungeon;
 mod items_combat;
 mod levels;

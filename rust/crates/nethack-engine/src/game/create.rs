@@ -296,6 +296,7 @@ impl Game {
             vision: Grid::new(false),
             confirmed: Vec::new(),
             interrupted: false,
+            deferred: None,
         };
 
         g.add_bones(cfg.bones.clone());

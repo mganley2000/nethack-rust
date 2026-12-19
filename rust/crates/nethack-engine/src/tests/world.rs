@@ -150,6 +150,11 @@ fn thrones_do_something_eventually() {
             return;
         }
         special |= !said(&out, "You feel somehow out of place...");
+        if let TurnState::NeedChoice(p) = &out.state {
+            // A wish or a genocide: thrones can grant both.
+            assert!(p.kind == PromptKind::Text, "{}", p.text);
+            g.submit(Command::Cancel).unwrap();
+        }
     }
     assert!(special);
 }
@@ -241,6 +246,14 @@ fn shopkeepers_greet_sell_and_buy() {
     let gold = g.hero_gold();
     choose(&mut g, Choice::Yes).unwrap();
     assert!(g.hero_gold() > gold);
+
+    // Declining an offer still drops the item, kept as the hero's own.
+    let lamp = give(&mut g, "OIL_LAMP");
+    submit(&mut g, Command::Drop(Some(lamp)));
+    choose(&mut g, Choice::No).unwrap();
+    assert!(!g.carried(lamp));
+    assert!(g.obj(lamp).unwrap().no_charge);
+    assert!(g.sale_price(lamp).is_none(), "not for sale");
 }
 
 #[test]

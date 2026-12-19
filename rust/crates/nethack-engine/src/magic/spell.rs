@@ -136,14 +136,9 @@ impl Game {
                 self.map_level();
             }
             "IDENTIFY" => {
-                // The spell names no target, so it takes the first unknown item.
-                match self.w.hero.inventory.iter().copied().find(|o| !self.fully_identified(*o)) {
-                    Some(o) => {
-                        self.identify(o);
-                        self.print_inventory_line(o);
-                    }
-                    None => self.msg("You have already identified all of your possessions."),
-                }
+                // As an uncursed scroll: usually one item, sometimes more.
+                let count = if self.rng().rn2(5) == 0 { self.rng().rn2(5) as u32 } else { 1 };
+                self.request_identify(count);
             }
             "REMOVE_CURSE" => {
                 self.msg("You feel like someone is helping you.");

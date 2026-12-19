@@ -136,7 +136,7 @@ impl Game {
         let center = crate::geom::Pos::new((r.lx + r.hx) / 2, (r.ly + r.hy) / 2);
         self.lvl_mut().add_altar(center, alignment);
         self.lvl_mut().rooms[room].kind = RoomKind::Temple;
-        let Some(kind) = self.cat.monster_id("ALIGNED_CLERIC").or_else(|| self.cat.monster_id("ALIGNED_PRIEST")) else { return };
+        let Some(kind) = self.cat.monster_id("ALIGNED_CLERIC") else { return };
         let Some(spot) = center.neighbors().find(|p| r.contains(*p) && self.lvl().is_empty_floor(*p)) else { return };
         if let Some(p) = self.make_monster(kind, spot, crate::gen::MakeOpts { peaceful: Some(true), asleep: Some(false), ..Default::default() }) {
             if let Some(m) = self.mon_mut(p) {

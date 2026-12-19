@@ -412,6 +412,12 @@ impl Game {
             }
             return None;
         }
+        if self.confirmed(Confirm::KeepUnsold) {
+            if let Some(x) = self.obj_mut(id) {
+                x.no_charge = true;
+            }
+            return None;
+        }
         if !self.confirmed(Confirm::SellItem) {
             return Some(Act::Confirm(Confirm::SellItem, format!("{name} offers {offer} gold pieces for your {}.  Sell it?", self.xname(id))));
         }

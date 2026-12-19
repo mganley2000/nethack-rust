@@ -400,22 +400,43 @@ pub trait Importer {
 // ----- files -----
 
 /// Write via a temporary file so a crash never leaves half a save.
-fn write_atomic(path: &Path, text: &str) -> Result<(), SaveError> {
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
+    std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
 }
 
+fn gzip(text: &str) -> Result<Vec<u8>, SaveError> {
+    use std::io::Write;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(text.as_bytes())?;
+    Ok(enc.finish()?)
+}
+
+/// File contents as text, gunzipping if they start with the gzip magic.
+fn read_text(path: &Path) -> Result<String, SaveError> {
+    use std::io::Read;
+    let bytes = std::fs::read(path)?;
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(&bytes[..]).read_to_string(&mut text)?;
+        Ok(text)
+    } else {
+        String::from_utf8(bytes).map_err(|e| SaveError::Format(e.to_string()))
+    }
+}
+
+/// Write a gzipped save. [`load_file`] also reads plain JSON saves.
 pub fn save_file(path: &Path, game: &Game) -> Result<(), SaveError> {
-    write_atomic(path, &game.save_to_string()?)
+    write_atomic(path, &gzip(&game.save_to_string()?)?)
 }
 
 pub fn load_file(path: &Path, cat: Arc<Catalog>) -> Result<Game, SaveError> {
-    Game::load_from_str(&std::fs::read_to_string(path)?, cat)
+    Game::load_from_str(&read_text(path)?, cat)
 }
 
 /// Keep bones in `dir`. An existing file for the same level is kept, as
@@ -426,7 +447,7 @@ pub fn save_bones_file(dir: &Path, bones: &Bones) -> Result<Option<PathBuf>, Sav
         return Ok(None);
     }
     let env = Envelope { format: BONES_FORMAT.into(), version: SAVE_VERSION, catalog: bones.catalog.clone(), data: bones };
-    write_atomic(&path, &serde_json::to_string(&env).map_err(|e| SaveError::Format(e.to_string()))?)?;
+    write_atomic(&path, &gzip(&serde_json::to_string(&env).map_err(|e| SaveError::Format(e.to_string()))?)?)?;
     Ok(Some(path))
 }
 
@@ -436,7 +457,7 @@ pub fn load_bones_dir(dir: &Path, cat: &Catalog) -> Vec<Bones> {
     entries
         .filter_map(Result::ok)
         .filter(|e| e.file_name().to_string_lossy().starts_with("bones-"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .filter_map(|e| read_text(&e.path()).ok())
         .filter_map(|text| open::<Bones>(&text, BONES_FORMAT, cat).ok())
         .collect()
 }
@@ -454,6 +475,6 @@ pub fn load_scores(path: &Path) -> Vec<ScoreEntry> {
 pub fn record_score(path: &Path, entry: ScoreEntry) -> Result<Option<usize>, SaveError> {
     let mut list = load_scores(path);
     let rank = insert_score(&mut list, entry);
-    write_atomic(path, &serde_json::to_string_pretty(&list).map_err(|e| SaveError::Format(e.to_string()))?)?;
+    write_atomic(path, serde_json::to_string_pretty(&list).map_err(|e| SaveError::Format(e.to_string()))?.as_bytes())?;
     Ok(rank)
 }

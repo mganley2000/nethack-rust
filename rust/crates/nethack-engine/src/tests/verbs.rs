@@ -162,16 +162,21 @@ fn levitation_and_see_invisible_are_timed() {
 #[test]
 fn identify_asks_which_item() {
     let mut g = arena("Valkyrie", ROOM);
-    known(&mut g, "SCR_IDENTIFY");
-    let scroll = give(&mut g, "SCR_IDENTIFY", Buc::Uncursed);
+    // A cursed scroll always identifies exactly one item.
+    let scroll = give(&mut g, "SCR_IDENTIFY", Buc::Cursed);
     let potion = give(&mut g, "POT_GAIN_LEVEL", Buc::Cursed);
+    let other = give(&mut g, "RIN_TELEPORTATION", Buc::Uncursed);
+    let turn = g.turn();
     let out = submit(&mut g, Command::Read { item: Some(scroll), target: None, text: None });
     let TurnState::NeedChoice(p) = &out.state else { panic!("expected the identify prompt") };
     assert_eq!(p.text, "What would you like to identify first?");
+    assert!(!g.carried(scroll), "the scroll is read before it asks");
+    assert_eq!(g.turn(), turn, "the turn waits for the answer");
     let out = choose(&mut g, Choice::Item(potion)).unwrap();
     assert!(g.fully_identified(potion), "{:?}", messages(&out));
+    assert!(!g.fully_identified(other));
     assert!(messages(&out).iter().any(|m| m.contains("cursed potion of gain level")), "{:?}", messages(&out));
-    assert!(!g.carried(scroll));
+    assert!(g.turn() > turn);
 }
 
 #[test]
@@ -267,8 +272,8 @@ fn wishing_parses_the_wish() {
     assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "For what do you wish?"));
     let out = choose(&mut g, Choice::Text("frobnitz of glorp".into())).unwrap();
     assert!(said(&out, "Nothing fitting that description exists in the game."));
-    assert!(matches!(&out.state, TurnState::NeedChoice(_)), "asks again without using a charge");
-    assert_eq!(g.obj(w).unwrap().spe, 2);
+    assert!(matches!(&out.state, TurnState::NeedChoice(_)), "asks again for the same wish");
+    assert_eq!(g.obj(w).unwrap().spe, 1, "the zap spent one charge");
     choose(&mut g, Choice::Text("blessed +2 long sword".into())).unwrap();
     let sword = g.hero().inventory.iter().copied().find(|o| g.is_kind(*o, "LONG_SWORD")).expect("a long sword");
     let o = g.obj(sword).unwrap();
@@ -418,13 +423,42 @@ fn bags_hold_things() {
     let sack = give(&mut g, "SACK", Buc::Uncursed);
     let apple = give(&mut g, "APPLE", Buc::Uncursed);
     let out = submit(&mut g, Command::Apply { item: Some(sack), aim: None, target: None });
-    assert!(matches!(&out.state, TurnState::NeedChoice(_)));
-    let out = choose(&mut g, Choice::Item(apple)).unwrap();
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if matches!(p.kind, PromptKind::Menu { multiple: false, .. })));
+    choose(&mut g, Choice::Index(1)).unwrap();
+    let out = choose(&mut g, Choice::Items(vec![apple])).unwrap();
     assert!(said(&out, "You put an apple into your bag."), "unidentified sacks look like bags: {:?}", messages(&out));
     assert!(!g.carried(apple));
     submit(&mut g, Command::Apply { item: Some(sack), aim: None, target: None });
-    choose(&mut g, Choice::Item(sack)).unwrap();
+    choose(&mut g, Choice::Index(0)).unwrap();
+    choose(&mut g, Choice::Items(vec![apple])).unwrap();
     assert!(g.hero().inventory.iter().any(|o| g.is_kind(*o, "APPLE")));
+}
+
+#[test]
+fn polymorph_control_asks_for_a_form() {
+    let mut g = arena("Valkyrie", ROOM);
+    g.w.hero.props.intrinsic.insert(nethack_content::Property::PolymorphControl);
+    let p = give(&mut g, "POT_POLYMORPH", Buc::Uncursed);
+    let out = submit(&mut g, Command::Quaff(Some(p)));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("Become what kind of monster?")));
+    let out = choose(&mut g, Choice::Text("frobnitz".into())).unwrap();
+    assert!(said(&out, "You cannot polymorph into that."));
+    let out = choose(&mut g, Choice::Text("gnome lord".into())).unwrap();
+    assert!(said(&out, "You turn into a gnome lady!"), "Valkyries are female: {:?}", messages(&out));
+    let form = g.hero().polymorph.as_ref().unwrap().kind;
+    assert_eq!(g.cat.monster(form).id, "GNOME_LEADER");
+}
+
+#[test]
+fn a_saved_effect_prompt_still_answers() {
+    let mut g = arena("Valkyrie", ROOM);
+    let w = give(&mut g, "WAN_WISHING", Buc::Uncursed);
+    g.obj_mut(w).unwrap().spe = 1;
+    submit(&mut g, Command::Zap { item: Some(w), aim: None, text: None });
+    let text = g.save_to_string().unwrap();
+    let mut copy = Game::load_from_str(&text, std::sync::Arc::new(nethack_content::Catalog::builtin())).unwrap();
+    copy.submit(Command::Choose(Choice::Text("2 apples".into()))).unwrap();
+    assert!(copy.hero().inventory.iter().any(|o| copy.is_kind(*o, "APPLE")));
 }
 
 #[test]

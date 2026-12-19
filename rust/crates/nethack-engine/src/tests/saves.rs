@@ -94,6 +94,13 @@ fn save_files_round_trip_on_disk() {
     assert_eq!(back.hero().name, g.hero().name);
     assert_eq!(back.view(), g.view());
     assert!(!dir.join("save.tmp").exists(), "the temporary file is renamed away");
+    let packed = std::fs::metadata(&path).unwrap().len() as usize;
+    let plain = g.save_to_string().unwrap().len();
+    assert!(packed * 4 < plain, "gzip shrinks the save: {packed} vs {plain} bytes");
+    // Plain JSON saves still load.
+    let plain_path = dir.join("plain.json");
+    std::fs::write(&plain_path, g.save_to_string().unwrap()).unwrap();
+    assert!(save::load_file(&plain_path, Arc::new(Catalog::builtin())).is_ok());
     let _ = std::fs::remove_dir_all(dir);
 }
 

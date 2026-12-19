@@ -98,18 +98,7 @@ impl Game {
             return Act::Ask(Prompt { text: "In what direction?".into(), kind: PromptKind::Direction { vertical: true } });
         }
         let spe = self.obj(id).map_or(0, |o| o.spe);
-        if effect == "WISHING" && spe > 0 {
-            match &text {
-                None => return Act::Ask(Prompt { text: "For what do you wish?".into(), kind: PromptKind::Text }),
-                Some(t) => {
-                    if !self.wish_understood(t) {
-                        self.msg("Nothing fitting that description exists in the game.");
-                        let again = crate::command::Command::Zap { item: Some(id), aim, text: None };
-                        return Act::AskFor(Prompt { text: "For what do you wish?".into(), kind: PromptKind::Text }, Box::new(again));
-                    }
-                }
-            }
-        }
+        let _ = text;
         if !self.use_charge(id) {
             self.msg("Nothing happens.");
             return Act::Took;
@@ -122,7 +111,11 @@ impl Game {
             return Act::Took;
         }
         let obvious = if effect == "WISHING" {
-            self.grant_wish(text.as_deref().unwrap_or(""));
+            if self.luck() + self.rng().rn2(5) < 0 {
+                self.msg("Unfortunately, nothing happens.");
+            } else {
+                self.request_wish();
+            }
             true
         } else if directional {
             self.beam(&effect, aim.unwrap_or(Aim::Myself), Source::Wand)

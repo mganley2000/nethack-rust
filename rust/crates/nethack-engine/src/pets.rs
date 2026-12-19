@@ -16,13 +16,13 @@ const GROWS_INTO: &[(&str, &str)] = &[
     ("DOG", "LARGE_DOG"),
     ("PONY", "HORSE"),
     ("HORSE", "WARHORSE"),
-    ("GNOME", "GNOME_LORD"),
-    ("GNOME_LORD", "GNOME_KING"),
-    ("DWARF", "DWARF_LORD"),
-    ("DWARF_LORD", "DWARF_KING"),
+    ("GNOME", "GNOME_LEADER"),
+    ("GNOME_LEADER", "GNOME_RULER"),
+    ("DWARF", "DWARF_LEADER"),
+    ("DWARF_LEADER", "DWARF_RULER"),
     ("HILL_ORC", "ORC_CAPTAIN"),
     ("KOBOLD", "LARGE_KOBOLD"),
-    ("LARGE_KOBOLD", "KOBOLD_LORD"),
+    ("LARGE_KOBOLD", "KOBOLD_LEADER"),
 ];
 
 /// `dogfood()` result, best first.
