@@ -87,6 +87,9 @@ impl Game {
     pub(crate) fn make_object(&mut self, kind: ObjectKind, init: bool) -> ObjectId {
         let def = self.cat.object(kind).clone();
         let id = self.new_object(Object::new(kind));
+        if def.id == "AMULET_OF_YENDOR" {
+            self.w.flags.made_amulet = true;
+        }
         if !init {
             return id;
         }

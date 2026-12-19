@@ -158,6 +158,19 @@ impl Game {
         }
         self.m_initinv(id);
         self.m_dowear(id, true);
+        let earth = self.lvl().special.as_deref() == Some("earth");
+        let kind = self.mon(id).map(|m| m.kind);
+        let only_one = self.w.monsters.iter().filter(|(_, m)| Some(m.kind) == kind).count() == 1;
+        let extra = match def.id.as_str() {
+            "VLAD_THE_IMPALER" => Some("CANDELABRUM_OF_INVOCATION"),
+            "WIZARD_OF_YENDOR" if earth && only_one => Some("SPE_DIG"),
+            "PESTILENCE" => Some("POT_SICKNESS"),
+            _ if def.sound == "MS_NEMESIS" => Some("BELL_OF_OPENING"),
+            _ => None,
+        };
+        if let Some(item) = extra {
+            self.mongets(id, item);
+        }
     }
 
     fn m_initweap(&mut self, id: MonsterId) {

@@ -108,6 +108,25 @@ pub struct GameFlags {
     pub theme_room: Option<String>,
     #[serde(default)]
     pub theme_fill: Option<String>,
+    /// The real Amulet exists (`context.made_amulet`).
+    #[serde(default)]
+    pub made_amulet: bool,
+    /// The Amulet's wish has been granted (`u.uevent.amulet_wish`).
+    #[serde(default)]
+    pub amulet_wish: bool,
+    /// The Wizard has been killed or the invocation done
+    /// (`u.uevent.udemigod`); he then intervenes every `demigod_timer` turns.
+    #[serde(default)]
+    pub demigod: bool,
+    #[serde(default)]
+    pub demigod_timer: u32,
+    /// The stairs to the Sanctum have been opened (`u.uevent.invoked`).
+    #[serde(default)]
+    pub invoked: bool,
+    /// How often the "mysterious force" has already turned the hero back
+    /// (`context.mysteryforce`).
+    #[serde(default)]
+    pub mystery_force: i32,
 }
 
 /// An action paused on a prompt.

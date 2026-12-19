@@ -14,6 +14,13 @@ impl Game {
         if kind == EndKind::Died && self.life_saved() {
             return;
         }
+        let with_amulet;
+        let cause = if self.hero_has_amulet() && kind != EndKind::Ascended {
+            with_amulet = format!("{cause} (with the Amulet)");
+            with_amulet.as_str()
+        } else {
+            cause
+        };
         if kind == EndKind::Died {
             self.msg("You die...");
             self.event(GameEvent::HeroDied { cause: cause.to_string() });
@@ -50,11 +57,14 @@ impl Game {
         let deepest = self.w.deepest as i64;
         let mut s = self.w.hero.exp + 50 * (deepest - 1);
         if deepest > 20 {
-            s += 1000 * (deepest - 20);
+            s += 1000 * if deepest > 30 { 10 } else { deepest - 20 };
         }
         s += self.hero_gold();
         if *kind == EndKind::Died {
             s -= s / 10;
+        }
+        if *kind == EndKind::Ascended {
+            s *= 2;
         }
         s
     }

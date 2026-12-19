@@ -110,6 +110,12 @@ impl Game {
                 mm.flee = mm.flee.max(t);
             }
         }
+        if self.is_covetous(id) {
+            self.tactics(id);
+            if self.mon(id).is_none_or(|x| x.level != self.here()) {
+                return;
+            }
+        }
         if self.monster_uses_items(id) || self.mon(id).is_none() {
             return;
         }
@@ -158,6 +164,11 @@ impl Game {
             } else {
                 self.monster_ranged_attack(id);
             }
+        }
+        let Some(m) = self.mon(id).cloned() else { return };
+        let cusser = self.cat.monster(m.kind).sound == "MS_CUSS";
+        if cusser && !m.peaceful && !m.invisible && m.pos.dist2(self.w.hero.pos) <= 64 && self.clear_line(m.pos, self.w.hero.pos) && self.rng().rn2(5) == 0 {
+            self.cuss(id);
         }
     }
 

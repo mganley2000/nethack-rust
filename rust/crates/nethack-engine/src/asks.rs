@@ -40,6 +40,8 @@ pub enum PendingEffect {
     VaultGuard { guard: crate::ids::MonsterId },
     /// Playing an instrument: improvise, which tune, or where to blow.
     Music { instr: ObjectId, step: crate::items::music::MusicStep },
+    /// "Attach the candles to the Candelabrum?"
+    AttachCandles { candle: ObjectId },
 }
 
 fn text_prompt(text: &str) -> Prompt {
@@ -218,6 +220,11 @@ impl Game {
             e @ (PendingEffect::EngraveAdd(_) | PendingEffect::EngraveText(_)) => self.resolve_engraving(e, answer),
             PendingEffect::VaultGuard { guard } => self.answer_vault_guard(guard, text),
             PendingEffect::Music { instr, step } => self.resolve_music(instr, step, answer),
+            PendingEffect::AttachCandles { candle } => match answer {
+                Some(Choice::Yes) => self.attach_candles(candle, true),
+                Some(Choice::No) => self.attach_candles(candle, false),
+                _ => self.msg("Never mind."),
+            },
             PendingEffect::StinkingCloud { sign } => match answer {
                 Some(Choice::Pos(p)) if self.can_center_cloud(p) => {
                     self.create_gas_cloud(p, (15 + 10 * sign).max(1) as usize, 8 + 4 * sign, true);

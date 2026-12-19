@@ -176,10 +176,8 @@ impl Game {
             QuestStatus::Assigned | QuestStatus::ArtifactHeld if self.carrying_quest_artifact() => {
                 self.quest_say("offeredit", format!("{name} says: \"Thou hast recovered {artifact}!  Keep it, {hero}.\""));
                 self.w.hero.quest = QuestStatus::Completed;
-                if let Some(k) = self.cat.object_id("BELL_OF_OPENING") {
-                    let bell = self.make_object(k, false);
-                    let held = self.give_hero(bell);
-                    self.msg(format!("{name} hands you {}.", self.doname(held)));
+                if !self.hero_carries("BELL_OF_OPENING") {
+                    self.quest_message("quest_complete_no_bell");
                 }
                 self.gain_experience(5000);
             }

@@ -79,11 +79,32 @@ impl Game {
 
     /// `intemple()`.
     pub(crate) fn enter_temple(&mut self, room: usize) {
-        let altar = self.lvl().altars.iter().find(|a| self.lvl().rooms[room].contains(a.pos)).map(|a| a.alignment);
-        let Some(p) = self.temple_priest(room).filter(|p| self.mon(*p).is_some_and(|m| m.peaceful)) else { return };
+        let altar = self.lvl().altars.iter().find(|a| self.lvl().rooms[room].contains(a.pos)).cloned();
+        let Some(p) = self.temple_priest(room) else { return };
+        let high = altar.as_ref().is_some_and(|a| a.high);
+        let in_sanctum = self.lvl().special.as_deref() == Some("sanctum");
+        if high && in_sanctum {
+            self.msg(format!("{} intones:", capitalize(&self.mon_nam(p))));
+            if self.mon(p).is_some_and(|m| m.peaceful) {
+                self.msg("\"Infidel, you have entered Moloch's Sanctum!\"");
+                self.msg("\"Be gone!\"");
+                if let Some(m) = self.mon_mut(p) {
+                    m.peaceful = false;
+                }
+            } else {
+                self.msg("\"You desecrate this place by your presence!\"");
+            }
+            return;
+        }
+        if self.mon(p).is_some_and(|m| !m.peaceful) {
+            return;
+        }
         self.msg(format!("{} intones:", capitalize(&self.mon_nam(p))));
         self.msg("\"Pilgrim, you enter a sacred place!\"");
-        if altar == Some(self.w.hero.alignment.value()) {
+        if high {
+            return;
+        }
+        if altar.map(|a| a.alignment) == Some(self.w.hero.alignment.value()) && self.w.hero.alignment_record > -4 {
             self.msg("You experience a strange sense of peace.");
         } else {
             self.msg("You have a forbidding feeling...");
@@ -134,13 +155,37 @@ impl Game {
     pub(crate) fn make_priest(&mut self, room: usize, alignment: i32) {
         let Some(r) = self.lvl().rooms.get(room).cloned() else { return };
         let center = crate::geom::Pos::new((r.lx + r.hx) / 2, (r.ly + r.hy) / 2);
-        self.lvl_mut().add_altar(center, alignment);
+        let existing = self.lvl().altars.iter().find(|a| r.contains(a.pos)).cloned();
+        let (altar, high) = match existing {
+            Some(a) => (a.pos, a.high),
+            None => {
+                self.lvl_mut().add_altar(center, alignment);
+                (center, false)
+            }
+        };
         self.lvl_mut().rooms[room].kind = RoomKind::Temple;
-        let Some(kind) = self.cat.monster_id("ALIGNED_CLERIC") else { return };
-        let Some(spot) = center.neighbors().find(|p| r.contains(*p) && self.lvl().is_empty_floor(*p)) else { return };
-        if let Some(p) = self.make_monster(kind, spot, crate::gen::MakeOpts { peaceful: Some(true), asleep: Some(false), ..Default::default() }) {
-            if let Some(m) = self.mon_mut(p) {
-                m.role = MonsterRole::Priest { room, alignment };
+        let Some(kind) = self.cat.monster_id(if high { "HIGH_CLERIC" } else { "ALIGNED_CLERIC" }) else { return };
+        let start = self.rng().rn2(8) as usize;
+        let ring: Vec<crate::geom::Pos> = altar.neighbors().collect();
+        let spot = (0..ring.len()).map(|i| ring[(start + i) % ring.len()]).find(|p| r.contains(*p) && self.lvl().is_empty_floor(*p) && self.monster_at(*p).is_none());
+        let Some(spot) = spot else { return };
+        if high {
+            self.w.uniques_made.retain(|u| *u != kind);
+        }
+        let Some(p) = self.make_monster(kind, spot, crate::gen::MakeOpts { peaceful: Some(true), asleep: Some(false), ..Default::default() }) else { return };
+        if let Some(m) = self.mon_mut(p) {
+            m.role = MonsterRole::Priest { room, alignment };
+        }
+        if high && alignment == -128 && self.lvl().special.as_deref() == Some("sanctum") {
+            self.mongets(p, "AMULET_OF_YENDOR");
+        }
+        for _ in 0..self.rng().rn1(3, 2) {
+            if let Some(book) = self.make_random_object(Some(nethack_content::ObjectClass::Spbook)) {
+                if self.is_kind(book, "SPE_NOVEL") {
+                    self.destroy_object(book);
+                } else {
+                    self.give_monster(book, p);
+                }
             }
         }
     }

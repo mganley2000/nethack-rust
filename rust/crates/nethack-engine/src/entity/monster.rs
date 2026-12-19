@@ -99,6 +99,9 @@ pub struct Monster {
     /// Resistances it has seen the hero show (`mseenres`, `M_SEEN_*`).
     #[serde(default)]
     pub seen_res: u16,
+    /// The god a minion serves (`EMIN(mon)->min_align`).
+    #[serde(default)]
+    pub minion_align: Option<i32>,
 }
 
 /// `M_SEEN_*` bits for [`Monster::seen_res`].
@@ -149,6 +152,7 @@ impl Monster {
             check_gear: false,
             wand_exp: false,
             seen_res: 0,
+            minion_align: None,
         }
     }
 

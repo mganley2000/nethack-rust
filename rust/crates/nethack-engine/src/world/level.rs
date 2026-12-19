@@ -183,6 +183,24 @@ pub struct LevelFlags {
     /// A wand of stasis keeps teleportation from working until this turn.
     #[serde(default)]
     pub stasis_until: u64,
+    /// Lava vents puffs of poison gas (`fumaroles`, the Plane of Fire).
+    #[serde(default)]
+    pub fumaroles: bool,
+    /// Magic mapping shows nothing (`nommap`).
+    #[serde(default)]
+    pub no_magic_map: bool,
+}
+
+/// An air bubble on the Plane of Water or a cloud on the Plane of Air
+/// (`struct bubble`): rows of a bit mask, drifting by `dx`, `dy`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bubble {
+    pub x: i32,
+    pub y: i32,
+    pub dx: i32,
+    pub dy: i32,
+    pub width: i32,
+    pub rows: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -190,6 +208,9 @@ pub struct Altar {
     pub pos: Pos,
     /// 1 lawful, 0 neutral, -1 chaotic, -128 unaligned (Moloch).
     pub alignment: i32,
+    /// A high altar of the Sanctum or the Astral Plane (`AM_SANCTUM`).
+    #[serde(default)]
+    pub high: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -289,6 +310,8 @@ pub enum LevelTimerKind {
     MeltIce(Pos),
     /// `ZOMBIFY_MON`: a buried corpse rises as a zombie.
     Zombify(ObjectId),
+    /// `REVIVE_MON`: a Rider gets up again.
+    Revive(ObjectId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -335,6 +358,11 @@ pub struct Level {
     pub drawbridges: Vec<Drawbridge>,
     #[serde(default)]
     pub timers: Vec<LevelTimer>,
+    #[serde(default)]
+    pub bubbles: Vec<Bubble>,
+    /// Bubbles move front to back on alternate turns.
+    #[serde(default)]
+    pub bubbles_up: bool,
 }
 
 impl Level {
@@ -361,6 +389,8 @@ impl Level {
             clouds: Vec::new(),
             drawbridges: Vec::new(),
             timers: Vec::new(),
+            bubbles: Vec::new(),
+            bubbles_up: false,
         }
     }
 
@@ -438,7 +468,7 @@ impl Level {
 
     pub fn add_altar(&mut self, p: Pos, alignment: i32) {
         self.altars.retain(|a| a.pos != p);
-        self.altars.push(Altar { pos: p, alignment });
+        self.altars.push(Altar { pos: p, alignment, high: false });
         self.set_terrain(p, Terrain::Altar);
     }
 

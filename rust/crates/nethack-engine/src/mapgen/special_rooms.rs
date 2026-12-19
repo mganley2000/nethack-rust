@@ -304,7 +304,7 @@ impl Game {
     }
 
     /// `morguemon()`.
-    fn morgue_monster(&mut self) -> Option<MonsterKind> {
+    pub(crate) fn morgue_monster(&mut self) -> Option<MonsterKind> {
         let i = self.rng().rn2(100);
         if i < 20 {
             self.cat.monster_id("GHOST")

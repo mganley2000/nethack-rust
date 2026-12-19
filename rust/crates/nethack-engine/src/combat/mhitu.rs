@@ -118,9 +118,57 @@ impl Game {
                 }
             }
         }
-        self.msg(format!("{name} {}", hit_verb(a.at)));
+        let rider = matches!(a.ad, DamageType::Death | DamageType::Famine | DamageType::Pestilence);
+        if !rider {
+            self.msg(format!("{name} {}", hit_verb(a.at)));
+        }
         let resisted = |g: &Game, p: Property| g.hero_has(p);
+        let mut permdmg = false;
         match a.ad {
+            DamageType::StealAmulet => {
+                if self.rng().rn2(20) == 0 {
+                    self.steal_amulet(id);
+                }
+            }
+            DamageType::Death => {
+                self.msg(format!("{name} reaches out with its deadly touch."));
+                let undead = self.w.hero.polymorph.as_ref().is_some_and(|f| self.cat.monster(f.kind).has(nethack_content::MonFlag::Undead));
+                if undead {
+                    self.msg("Was that the touch of death?");
+                } else {
+                    match self.rng().rn2(20) {
+                        17..=19 if !resisted(self, Property::Antimagic) => {
+                            self.touch_of_death(id);
+                            return;
+                        }
+                        5..=19 => {
+                            self.msg("You feel your life force draining away...");
+                            permdmg = true;
+                        }
+                        _ => {
+                            self.msg("Lucky for you, it didn't work!");
+                            dmg = 0;
+                        }
+                    }
+                }
+            }
+            DamageType::Famine => {
+                self.msg(format!("{name} reaches out, and your body shrivels."));
+                let n = self.rng().rn1(40, 40);
+                self.w.hero.nutrition -= n;
+            }
+            DamageType::Pestilence => {
+                self.msg(format!("{name} reaches out, and you feel fever and chills."));
+                if resisted(self, Property::SickRes) {
+                    self.msg("You feel a slight illness.");
+                } else {
+                    let sick = self.w.hero.props.timed(Property::Sick);
+                    let con = self.w.hero.attr(Attribute::Con);
+                    let t = if sick > 0 { sick / 3 + 1 } else { self.rng().rn1(con, 20) };
+                    self.w.hero.props.set_timeout(Property::Sick, t);
+                    self.msg("You feel very sick.");
+                }
+            }
             DamageType::Fire if resisted(self, Property::FireRes) => {
                 self.msg("You're not affected.");
                 dmg = 0;
@@ -217,6 +265,13 @@ impl Game {
         }
         if self.hero_has(Property::HalfPhdam) && a.ad == DamageType::Phys {
             dmg = (dmg + 1) / 2;
+        }
+        if permdmg {
+            let perm = self.rng().rn2(dmg / 2 + 1);
+            let floor = self.w.hero.xlevel;
+            let h = &mut self.w.hero;
+            h.hpmax = if h.hpmax - perm > floor { h.hpmax - perm } else { h.hpmax.min(floor) };
+            h.hp = h.hp.min(h.hpmax);
         }
         self.event(GameEvent::Attack { attacker: Actor::Monster(id), defender: Actor::Hero, hit: true, damage: dmg });
         let killer = self.killer_name(id);

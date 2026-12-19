@@ -239,6 +239,11 @@ impl Game {
             self.w.hero.luck -= loss;
             self.w.hero.props.intrinsic.insert(Property::AggravateMonster);
         }
+        if self.is_rider(m) {
+            self.msg("Eating that is instantly fatal.");
+            self.hero_dies(&format!("unwisely ate the body of {}", def.name), EndKind::Died);
+            return false;
+        }
         if matches!(def.id.as_str(), "COCKATRICE" | "CHICKATRICE" | "MEDUSA") && !self.hero_has(Property::StoneRes) {
             self.msg("You turn to stone.");
             self.hero_dies(&format!("killed by tasting {} meat", def.name), EndKind::Died);

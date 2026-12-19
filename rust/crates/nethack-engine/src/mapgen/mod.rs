@@ -87,7 +87,7 @@ impl Game {
         if !dat.join(&file).exists() {
             return None;
         }
-        let hero = self.script_hero();
+        let hero = self.script_hero(key);
         match Themes::load(&dat, &file, key, depth, self.w.rng.clone(), &hero) {
             Ok(t) => Some(t),
             Err(e) => {

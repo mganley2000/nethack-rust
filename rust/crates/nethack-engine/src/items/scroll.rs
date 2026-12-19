@@ -186,8 +186,8 @@ impl Game {
                 self.msg("Your nose twitches, and you smell food.");
             }
             "SCR_MAGIC_MAPPING" => {
-                if self.lvl().flags.no_teleport && self.lvl().special.is_some() {
-                    self.msg("Your mind is filled with crazy lines!");
+                if self.lvl().flags.no_magic_map {
+                    self.mind_filled_with_crazy_lines();
                     return true;
                 }
                 self.msg("A map coalesces in your mind!");
@@ -479,12 +479,7 @@ impl Game {
                 self.learn_type(book);
                 return Act::Took;
             }
-            "SPE_BOOK_OF_THE_DEAD" => {
-                self.msg("You turn the pages of the Book of the Dead...");
-                self.msg("You feel a wrenching sensation.");
-                self.teleport_hero();
-                return Act::Took;
-            }
+            "SPE_BOOK_OF_THE_DEAD" => return self.read_book_of_the_dead(book),
             _ => {}
         }
         if self.blind() {

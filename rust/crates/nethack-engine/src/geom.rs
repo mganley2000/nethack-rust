@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 pub const COLNO: i32 = 80;
 /// Map height (`ROWNO`).
 pub const ROWNO: i32 = 21;
+/// How far beams and most "nearby" effects reach (`BOLT_LIM`).
+pub const BOLT_LIM: i32 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Pos {

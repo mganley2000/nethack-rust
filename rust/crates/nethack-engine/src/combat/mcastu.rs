@@ -336,19 +336,12 @@ impl Game {
                 dmg = 0;
                 if self.is_wizard_of_yendor(id) {
                     self.msg("Double Trouble...");
-                    if let (Some(k), Some(p)) = (self.cat.monster_id("WIZARD_OF_YENDOR"), self.free_spot_near(self.w.hero.pos)) {
-                        self.w.uniques_made.retain(|u| *u != k);
-                        if let Some(clone) = self.make_monster(k, p, crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), ..Default::default() }) {
-                            if let Some(c) = self.mon_mut(clone) {
-                                c.tame = None;
-                            }
-                        }
-                    }
+                    self.clone_wizard();
                 }
             }
             Spell::SummonMonsters => {
                 dmg = 0;
-                let count = self.summon_nasties(id);
+                let count = self.summon_nasties(Some(id));
                 if count > 0 {
                     if self.is_wizard_of_yendor(id) {
                         self.msg(format!("\"Destroy the thief, my pet{}!\"", if count == 1 { "" } else { "s" }));
@@ -561,7 +554,7 @@ impl Game {
     }
 
     /// `touch_of_death()`.
-    fn touch_of_death(&mut self, id: MonsterId) {
+    pub(crate) fn touch_of_death(&mut self, id: MonsterId) {
         let mut dmg = 50 + self.rng().d(8, 6);
         let drain = dmg / 2;
         self.msg("You feel drained...");
@@ -583,12 +576,13 @@ impl Game {
         self.hurt_hero(dmg.max(0), &reason);
     }
 
-    /// `nasty()`: summon creatures from `nasties[]` around the hero.
-    fn summon_nasties(&mut self, caster: MonsterId) -> usize {
-        let Some(c) = self.mon(caster).cloned() else { return 0 };
-        let cd = self.cat.monster(c.kind).clone();
-        let difcap = cd.difficulty;
-        let castalign = cd.alignment.signum();
+    /// `nasty()`: summon creatures from `nasties[]` around the hero; with
+    /// no summoner (the Wizard's later interventions) any of them may come.
+    pub(crate) fn summon_nasties(&mut self, caster: Option<MonsterId>) -> usize {
+        let c = caster.and_then(|c| self.mon(c).cloned());
+        let cd = c.as_ref().map(|c| self.cat.monster(c.kind).clone());
+        let difcap = cd.as_ref().map_or(0, |d| d.difficulty);
+        let castalign = cd.as_ref().map_or(0, |d| d.alignment.signum());
         let tmp = if self.w.hero.xlevel > 3 { self.w.hero.xlevel / 3 } else { 1 };
         let mut count = 0;
         let rounds = self.rng().rnd(tmp);
@@ -603,16 +597,17 @@ impl Game {
                     let k = self.cat.monster_id(NASTIES[roll]);
                     let Some(k) = k else { continue };
                     let d = self.cat.monster(k);
-                    let caster_class_clash = (cd.class == MonsterClass::Demon && d.class == MonsterClass::Angel)
-                        || (cd.class == MonsterClass::Angel && d.class == MonsterClass::Demon);
-                    if (d.difficulty >= difcap && d.attack(AttackType::Magic).is_some()) || caster_class_clash || self.w.genocided.contains(&k) {
+                    let caster_class_clash = cd.as_ref().is_some_and(|cd| {
+                        (cd.class == MonsterClass::Demon && d.class == MonsterClass::Angel) || (cd.class == MonsterClass::Angel && d.class == MonsterClass::Demon)
+                    });
+                    if (difcap > 0 && d.difficulty >= difcap && d.attack(AttackType::Magic).is_some()) || caster_class_clash || self.w.genocided.contains(&k) {
                         continue;
                     }
                     pick = Some(k);
                     break;
                 }
                 let Some(k) = pick else { continue };
-                let target = c.hero_seen_at.unwrap_or(self.w.hero.pos);
+                let target = c.as_ref().and_then(|c| c.hero_seen_at).unwrap_or(self.w.hero.pos);
                 let Some(p) = self.free_spot_near(target) else { continue };
                 let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), ..Default::default() };
                 if let Some(n) = self.make_monster(k, p, opts) {

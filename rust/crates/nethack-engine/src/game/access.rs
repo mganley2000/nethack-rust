@@ -44,7 +44,19 @@ impl Game {
 
     /// `level_difficulty()`.
     pub(crate) fn difficulty(&self) -> i32 {
+        if self.in_endgame() {
+            let sanctum = self.w.dungeon.find_special("sanctum").map_or(self.depth(), |k| self.w.dungeon.depth(k));
+            return (sanctum + self.w.hero.xlevel / 2).max(1);
+        }
+        if self.hero_has_amulet() {
+            return self.w.deepest.max(self.depth()).max(1);
+        }
         self.depth().max(1)
+    }
+
+    /// On the Elemental Planes or the Astral Plane (`In_endgame()`).
+    pub(crate) fn in_endgame(&self) -> bool {
+        self.w.dungeon.info(self.here().dungeon).is_some_and(|d| d.name == "The Elemental Planes")
     }
 
     pub(crate) fn new_object(&mut self, mut obj: Object) -> ObjectId {

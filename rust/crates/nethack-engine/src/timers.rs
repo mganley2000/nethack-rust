@@ -45,6 +45,7 @@ impl Game {
             match t.kind {
                 LevelTimerKind::MeltIce(p) => self.melt_ice(p, "Some ice melts away."),
                 LevelTimerKind::Zombify(id) => self.zombify(id),
+                LevelTimerKind::Revive(id) => self.revive_rider(id),
             }
             if self.is_over() {
                 return;

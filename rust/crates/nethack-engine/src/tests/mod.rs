@@ -3,6 +3,7 @@
 
 mod catalog_ids;
 mod dungeon;
+mod endgame;
 mod items_combat;
 mod levels;
 mod monster_items;

@@ -102,7 +102,7 @@ impl Terrain {
         match self {
             t if t.is_solid() || t.is_liquid() => false,
             Terrain::Door(d) => !d.blocks(),
-            Terrain::IronBars | Terrain::Air | Terrain::Cloud => false,
+            Terrain::IronBars => false,
             _ => true,
         }
     }

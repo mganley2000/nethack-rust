@@ -145,6 +145,10 @@ impl Game {
         if self.is_over() {
             return;
         }
+        self.endgame_tick();
+        if self.is_over() {
+            return;
+        }
         self.vault_tick();
         self.maybe_spawn_random_monster();
         self.monster_upkeep();

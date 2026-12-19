@@ -35,7 +35,13 @@ impl Game {
         }
         let kind = self.kind_id(id);
         match kind.as_str() {
+            "WAX_CANDLE" | "TALLOW_CANDLE" if self.candelabrum_for_candles().is_some() => {
+                let c = self.candelabrum_for_candles().expect("candelabrum");
+                self.offer_to_attach(id, c)
+            }
             k if LIGHTS.contains(&k) => self.toggle_light(id),
+            "BELL" | "BELL_OF_OPENING" => self.use_bell(id),
+            "CANDELABRUM_OF_INVOCATION" => self.use_candelabrum(id),
             "UNICORN_HORN" => self.unicorn_horn(id),
             "TIN_WHISTLE" => {
                 self.msg("You produce a high whistling sound.");

@@ -208,7 +208,8 @@ impl Game {
         if def.generated(GenFlag::NoCorpse) {
             return false;
         }
-        if def.size >= Size::Large || def.id == "LIZARD" {
+        let mplayer = self.cat.roles.iter().any(|r| r.monster == def.id);
+        if def.size >= Size::Large || def.id == "LIZARD" || self.is_rider(kind) || mplayer {
             return true;
         }
         let odds = 2 + (def.frequency < 2) as i32 + (def.size == Size::Tiny) as i32;
@@ -257,10 +258,16 @@ impl Game {
         if matches!(m.role, crate::entity::MonsterRole::QuestNemesis) {
             self.quest_event_nemesis_killed();
         }
+        if self.cat.monster(m.kind).id == "WIZARD_OF_YENDOR" {
+            self.wizard_gone();
+        }
         let (key, pos) = (m.level, m.pos);
         if key == self.here() {
             if self.leaves_corpse(m.kind) {
-                self.make_corpse(m.kind, pos);
+                let corpse = self.make_corpse(m.kind, pos);
+                if self.is_rider(m.kind) {
+                    self.start_rider_revival(corpse);
+                }
             } else if by == Killer::Hero && self.rng().rn2(6) == 0 {
                 if let Some(o) = self.make_random_object(None) {
                     self.place_here(o, pos);

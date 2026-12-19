@@ -13,6 +13,7 @@ mod combat;
 pub mod command;
 mod dbridge;
 mod effects;
+mod endgame;
 pub mod engrave;
 pub mod entity;
 pub mod event;
@@ -23,6 +24,7 @@ pub mod geom;
 pub mod hero;
 pub mod identify;
 pub mod ids;
+mod invocation;
 mod items;
 pub mod lua;
 mod magic;
@@ -47,6 +49,7 @@ mod traps;
 pub mod vault;
 pub mod view;
 pub mod vision;
+mod wizard;
 pub mod world;
 
 #[cfg(test)]

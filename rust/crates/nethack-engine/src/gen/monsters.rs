@@ -118,6 +118,9 @@ impl Game {
         if mal == -128 || mal.signum() != ual.signum() {
             return false;
         }
+        if mal < 0 && self.hero_has_amulet() {
+            return false;
+        }
         if d.has(MonFlag::Minion) {
             return true;
         }

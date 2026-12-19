@@ -56,6 +56,15 @@ impl Game {
         if directional && aim.is_none() {
             return Act::Ask(Prompt { text: "In what direction?".into(), kind: PromptKind::Direction { vertical: true } });
         }
+        if self.hero_has_amulet() && self.w.hero.pw >= energy {
+            self.msg("You feel the amulet draining your energy away.");
+            let drain = self.rng().rnd(2 * energy);
+            self.w.hero.pw = (self.w.hero.pw - drain).max(0);
+            if self.w.hero.pw < energy {
+                self.msg("You don't have enough energy to cast that spell.");
+                return Act::Took;
+            }
+        }
         if self.rng().rnd(100) > self.spell_success(i) {
             self.msg("You fail to cast the spell correctly.");
             self.w.hero.pw -= energy / 2;
@@ -166,6 +175,7 @@ impl Game {
                 self.msg("You have a vision of your surroundings.");
                 self.map_around(8);
             }
+            "MAGIC_MAPPING" if self.lvl().flags.no_magic_map => self.mind_filled_with_crazy_lines(),
             "MAGIC_MAPPING" => {
                 self.msg("A map coalesces in your mind!");
                 self.map_level();

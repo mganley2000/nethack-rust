@@ -88,6 +88,11 @@ impl Game {
             self.msg("A mysterious force prevents you from teleporting!");
             return false;
         }
+        let tower_level = matches!(self.lvl().special.as_deref(), Some("wizard1" | "wizard2" | "wizard3"));
+        if (self.hero_has_amulet() || tower_level) && self.rng().rn2(3) == 0 {
+            self.msg("You feel disoriented for a moment.");
+            return false;
+        }
         let from = self.w.hero.pos;
         let to = self.teleport_spot(from, |l, p| l.is_empty_floor(p) && l.trap_at(p).is_none()).unwrap_or(from);
         self.w.hero.pos = to;
@@ -97,6 +102,15 @@ impl Game {
         self.hero_crossed(from, to);
         self.update_vision();
         true
+    }
+
+    /// `safe_teleds()`: somewhere else on this level, even where teleporting
+    /// is otherwise forbidden.
+    pub(crate) fn teleport_hero_anywhere(&mut self) {
+        let from = self.w.hero.pos;
+        if let Some(to) = self.teleport_spot(from, |l, p| l.is_empty_floor(p) && l.trap_at(p).is_none()) {
+            self.teleport_hero_fixed(to);
+        }
     }
 
     /// `teleds()` to a trap's fixed destination; a monster there moves aside.
@@ -118,7 +132,7 @@ impl Game {
 
     /// `level_tele()` without control: a random level near this one.
     pub(crate) fn level_teleport_hero(&mut self) {
-        if self.teleport_blocked() {
+        if self.teleport_blocked() || self.hero_has_amulet() || self.in_endgame() || self.lvl().flags.sokoban {
             self.msg("You feel very disoriented for a moment.");
             return;
         }

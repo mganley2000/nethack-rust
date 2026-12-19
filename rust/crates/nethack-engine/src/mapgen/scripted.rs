@@ -17,8 +17,14 @@ impl Game {
         self.w.dungeon.special(key).map(str::to_string).or_else(|| self.w.dungeon.info(key.dungeon).and_then(|d| d.fill.clone()))
     }
 
-    /// What level scripts may ask about the hero and the object catalog.
-    pub(crate) fn script_hero(&self) -> HeroInfo {
+    /// `Invocation_lev()`: the level above the Sanctum.
+    pub(crate) fn is_invocation_level(&self, key: LevelKey) -> bool {
+        self.w.dungeon.info(key.dungeon).is_some_and(|d| d.hellish && key.level as i32 == d.levels as i32 - 1)
+    }
+
+    /// What level scripts may ask about the hero and the object catalog
+    /// while making level `key`.
+    pub(crate) fn script_hero(&self, key: LevelKey) -> HeroInfo {
         let role = &self.cat.roles[self.w.hero.role];
         let mut materials = std::collections::HashMap::new();
         for def in &self.cat.objects {
@@ -48,6 +54,7 @@ impl Game {
             materials: std::rc::Rc::new(materials),
             theme_room: self.w.flags.theme_room.clone().filter(|_| self.w.flags.wizard_mode),
             theme_fill: self.w.flags.theme_fill.clone().filter(|_| self.w.flags.wizard_mode),
+            invocation_level: self.is_invocation_level(key),
         }
     }
 
@@ -58,7 +65,7 @@ impl Game {
         if !dat.join(format!("{name}.lua")).exists() {
             return false;
         }
-        let hero = self.script_hero();
+        let hero = self.script_hero(key);
         let depth = self.w.dungeon.depth(key);
         match levels::build(&dat, &name, key, depth, self.w.rng.clone(), &hero) {
             Ok((level, built, rng)) => {
@@ -86,7 +93,8 @@ impl Game {
             }
         }
         if !built.messages.is_empty() {
-            level.arrival_message = Some(built.messages.join("  "));
+            let god = self.god_name(self.w.hero.alignment);
+            level.arrival_message = Some(built.messages.join("  ").replace("%d", &god));
         }
         self.place_scripted_stairs(&mut level, &built.regions);
         self.w.levels.push(level);
@@ -95,6 +103,7 @@ impl Game {
         self.w.hero.level = key;
         self.w.hero.pos = Pos::new(0, 0);
         self.apply_built(&built);
+        self.setup_plane();
         if built.premapped {
             self.reveal_level_map();
         }
@@ -135,10 +144,16 @@ impl Game {
             }
         }
         for t in &built.traps {
+            let kind = t.kind.as_deref().and_then(TrapKind::from_name);
+            if kind == Some(TrapKind::VibratingSquare) {
+                if let Some(p) = self.vibrating_square_spot() {
+                    self.lvl_mut().add_trap(TrapKind::VibratingSquare, p);
+                }
+                continue;
+            }
             let Some(p) = t.pos.or_else(|| self.spec_spot(t.area, |l, p| l.terrain(p).is_floor() && l.trap_at(p).is_none() && l.stair_at(p).is_none())) else {
                 continue;
             };
-            let kind = t.kind.as_deref().and_then(TrapKind::from_name);
             match kind {
                 Some(k) => self.lvl_mut().add_trap(k, p),
                 None => self.make_random_trap(p),
@@ -244,6 +259,9 @@ impl Game {
                 m.female = f;
             }
             m.invisible |= spec.invisible;
+            if spec.align.is_some() {
+                m.minion_align = spec.align;
+            }
         }
         for o in &spec.inventory {
             if let Some(item) = self.object_from_spec(o) {
@@ -358,8 +376,10 @@ impl Game {
         // Stairs into another dungeon are the branch connection and go in
         // the script's "branch" region.
         let crosses = |dest: Option<LevelKey>| dest.is_some_and(|k| k.dungeon != key.dungeon);
+        // The way down to the Sanctum appears only with the invocation.
+        let sealed = self.is_invocation_level(key);
         for (up, dest) in [(true, up_dest), (false, down_dest)] {
-            let needed = dest.is_some() || (up && top);
+            let needed = (dest.is_some() || (up && top)) && (up || !sealed);
             if !needed || level.stair(up).is_some() {
                 if crosses(dest) {
                     if let Some(s) = level.stair(up) {

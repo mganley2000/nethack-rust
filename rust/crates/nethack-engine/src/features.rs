@@ -348,7 +348,7 @@ impl Game {
                 .map(|o| ItemOption { id: o, letter: ',', label: format!("{} (on the altar)", self.doname(o)) })
                 .collect();
             for o in self.w.hero.inventory.clone() {
-                if self.is_kind(o, "CORPSE") || self.is_kind(o, "AMULET_OF_YENDOR") {
+                if self.is_kind(o, "CORPSE") || self.is_kind(o, "AMULET_OF_YENDOR") || self.is_kind(o, "FAKE_AMULET_OF_YENDOR") {
                     if let Some(letter) = self.obj(o).and_then(|x| x.inv_letter) {
                         options.push(ItemOption { id: o, letter, label: self.doname(o) });
                     }
@@ -363,6 +363,9 @@ impl Game {
         let here = self.lvl().objects_at(self.w.hero.pos).to_vec();
         if !self.carried(id) && !here.contains(&id) {
             return Act::Free;
+        }
+        if self.is_kind(id, "AMULET_OF_YENDOR") || self.is_kind(id, "FAKE_AMULET_OF_YENDOR") {
+            return self.offer_amulet(id);
         }
         if !self.is_kind(id, "CORPSE") {
             self.msg("Nothing happens.");

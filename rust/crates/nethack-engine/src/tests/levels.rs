@@ -158,6 +158,9 @@ fn the_quest_from_portal_to_bell() {
     let orb = g.cat.artifact_id("ORB_OF_FATE").unwrap();
     let on_goal = g.w.objects.iter().any(|(_, o)| o.artifact == Some(orb) && o.floor_pos().is_some_and(|(k, _)| k == goal));
     assert!(on_goal, "the artifact waits on the goal level");
+    let nemesis = g.w.monsters.iter().find(|(_, m)| m.level == goal && matches!(m.role, MonsterRole::QuestNemesis)).map(|(_, m)| m.clone());
+    let nemesis = nemesis.expect("the nemesis guards the goal");
+    assert!(nemesis.inventory.iter().any(|o| g.is_kind(*o, "BELL_OF_OPENING")), "the nemesis carries the Bell");
     // Bring it home.
     let (id, _) = g.w.objects.iter().find(|(_, o)| o.artifact == Some(orb)).unwrap();
     g.give_hero(id);
@@ -169,7 +172,7 @@ fn the_quest_from_portal_to_bell() {
     let dir = spot.dir_to(g.mon(leader).unwrap().pos).unwrap();
     submit(&mut g, Command::Chat(Some(dir)));
     assert_eq!(g.hero().quest, crate::hero::QuestStatus::Completed);
-    assert!(g.hero().inventory.iter().any(|o| g.is_kind(*o, "BELL_OF_OPENING")));
+    assert!(!g.hero().inventory.iter().any(|o| g.is_kind(*o, "BELL_OF_OPENING")), "the leader has no Bell to give");
 }
 
 #[test]

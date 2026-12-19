@@ -52,6 +52,8 @@ pub(crate) struct MonsterSpec {
     pub female: Option<bool>,
     pub invisible: bool,
     pub inventory: Vec<ObjectSpec>,
+    /// A minion's god (`align`).
+    pub align: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -144,6 +146,8 @@ pub(crate) struct HeroInfo {
     /// Wizard mode's forced themed room and fill (`THEMERM`, `THEMERMFILL`).
     pub theme_room: Option<String>,
     pub theme_fill: Option<String>,
+    /// The level being made is the one above the Sanctum.
+    pub invocation_level: bool,
 }
 
 pub(super) struct State {
@@ -436,6 +440,8 @@ fn level_flags(st: &St, v: Vec<Value>) {
             "nomongen" => flags.no_monster_generation = true,
             "premapped" => s.out.premapped = true,
             "solidify" => s.out.solidify = true,
+            "fumaroles" => s.level.flags.fumaroles = true,
+            "nommap" => s.level.flags.no_magic_map = true,
             _ => {}
         }
     }
@@ -976,9 +982,9 @@ fn des_feature(st: &St, v: Vec<Value>) {
 fn des_altar(st: &St, v: Vec<Value>) {
     let mut s = st.borrow_mut();
     let s = &mut *s;
-    let (pos, align) = match v.first() {
-        Some(Value::Table(t)) => (table_coord(t), tstr(t, "align")),
-        _ => (None, None),
+    let (pos, align, high) = match v.first() {
+        Some(Value::Table(t)) => (table_coord(t), tstr(t, "align"), tstr(t, "type").as_deref() == Some("sanctum")),
+        _ => (None, None, false),
     };
     let align = align_of(align.as_deref(), &mut s.rng);
     let p = match pos {
@@ -990,6 +996,9 @@ fn des_altar(st: &St, v: Vec<Value>) {
     };
     if let Some(p) = p {
         s.level.add_altar(p, align);
+        if let Some(a) = s.level.altars.iter_mut().find(|a| a.pos == p) {
+            a.high = high;
+        }
     }
 }
 
@@ -1218,6 +1227,7 @@ fn monster_spec(st: &St, v: Vec<Value>) -> mlua::Result<()> {
             spec.name = tstr(t, "name");
             spec.female = tbool(t, "female");
             spec.invisible = tbool(t, "invisible").unwrap_or(false);
+            spec.align = tstr(t, "align").filter(|a| a != "random").map(|a| align_of(Some(&a), &mut st.borrow_mut().rng));
             inventory = tfunc(t, "inventory");
         }
         _ => {}
@@ -1501,7 +1511,7 @@ fn install(lua: &Lua, st: &St, hero: &HeroInfo, key: LevelKey) -> mlua::Result<(
     u.set("uhunger", 900)?;
     u.set("uenmax", 0)?;
     u.set("uhave_amulet", false)?;
-    u.set("invocation_level", false)?;
+    u.set("invocation_level", hero.invocation_level)?;
     let align = lua.create_table()?;
     align.set("type", hero.alignment)?;
     u.set("ualign", align)?;

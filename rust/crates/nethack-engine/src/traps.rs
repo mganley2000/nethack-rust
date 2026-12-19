@@ -281,7 +281,7 @@ impl Game {
                     self.polyself();
                 }
             }
-            TrapKind::VibratingSquare => self.msg("You feel a strange vibration under your feet."),
+            TrapKind::VibratingSquare => self.feel_vibration(),
             TrapKind::Statue | TrapKind::MagicPortal => {}
         }
     }

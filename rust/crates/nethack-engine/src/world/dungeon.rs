@@ -152,18 +152,25 @@ impl Dungeon {
                 let chain = l.chainlevel.as_ref().and_then(|c| {
                     specials.iter().find(|(k, s)| k.dungeon == d as u8 && base_name(s) == c.as_str()).map(|(k, _)| k.level as i32)
                 });
-                let mut at = match chain {
+                let lo = match chain {
                     Some(c) => c + l.base,
                     None if l.base < 0 => n + l.base + 1,
                     None => l.base,
                 };
-                if l.range > 0 {
-                    at += rng.rn2(l.range);
-                }
-                at = at.clamp(1, n);
-                while specials.iter().any(|(k, _)| k.dungeon == d as u8 && k.level as i32 == at) && at < n {
-                    at += 1;
-                }
+                // `place_level()`: a free level within the allowed range.
+                let taken = |at: i32| specials.iter().any(|(k, _)| k.dungeon == d as u8 && k.level as i32 == at);
+                let span = l.range.max(1);
+                let free: Vec<i32> = (lo..lo + span).map(|a| a.clamp(1, n)).filter(|a| !taken(*a)).collect();
+                let at = if free.is_empty() {
+                    // The range is full: the nearest free level, trying
+                    // shallower first so the bottom levels stay as laid out.
+                    (1..n)
+                        .flat_map(|step| [lo - step, lo + span - 1 + step])
+                        .find(|a| (1..=n).contains(a) && !taken(*a))
+                        .unwrap_or_else(|| lo.clamp(1, n))
+                } else {
+                    free[rng.rn2(free.len() as i32) as usize]
+                };
                 let mut name = l.name.replace("x-", &format!("{role_code}-"));
                 if l.nlevels > 1 {
                     name = format!("{name}-{}", rng.rnd(l.nlevels));

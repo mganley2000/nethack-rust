@@ -70,6 +70,7 @@ impl Game {
         let Some(dragging) = self.drag_ball(to) else { return Act::Free };
         self.w.hero.pos = to;
         self.event(GameEvent::HeroMoved { from, to });
+        self.adjust_hero_bubble(dir);
         self.after_hero_moved(from, to);
         if dragging {
             self.make_helpless(2, "");
@@ -397,6 +398,9 @@ impl Game {
                 if self.is_over() {
                     return Act::Took;
                 }
+                if up && dest.dungeon == from.dungeon && self.mysterious_force() {
+                    return Act::Took;
+                }
                 self.change_level(dest, Arrival::Stairs { from, up });
                 let here = self.w.hero.pos;
                 for o in dropped {
@@ -408,8 +412,17 @@ impl Game {
                 if !self.confirmed(Confirm::LeaveDungeon) {
                     return Act::Confirm(Confirm::LeaveDungeon, "Beware, there will be no return!  Still climb?".into());
                 }
-                self.hero_dies("escaped the dungeon", EndKind::Escaped);
-                Act::Free
+                let planes = self.w.dungeon.dungeon_named("The Elemental Planes").and_then(|d| self.w.dungeon.info(d).map(|i| LevelKey::new(d, i.entry)));
+                match planes.filter(|_| self.hero_has_amulet() && from == LevelKey::new(0, 1)) {
+                    Some(earth) => {
+                        self.change_level(earth, Arrival::Random);
+                        Act::Took
+                    }
+                    None => {
+                        self.hero_dies("escaped the dungeon", EndKind::Escaped);
+                        Act::Free
+                    }
+                }
             }
             None => {
                 self.msg("You can't go down here.");
@@ -424,11 +437,13 @@ impl Game {
         self.leaving_level_with_goods();
         let from = self.here();
         let hero = self.w.hero.pos;
+        let amulet = self.hero_has_amulet();
         let followers: Vec<MonsterId> = self
             .monsters_here()
             .into_iter()
             .filter(|id| {
-                self.mon(*id).is_some_and(|m| m.is_tame() && m.can_act() && m.trapped.is_none() && m.pos.is_adjacent(hero))
+                let near = self.mon(*id).is_some_and(|m| m.pos.is_adjacent(hero));
+                ((near && self.follows_hero(*id)) || (amulet && self.is_wizard(*id))) && self.mon(*id).is_some_and(|m| m.can_act())
             })
             .collect();
         for f in &followers {
@@ -491,6 +506,46 @@ impl Game {
         }
         self.w.deepest = self.w.deepest.max(self.depth());
         self.update_vision();
+        self.endgame_arrival(from, first_visit);
+    }
+
+    /// `goto_level()` refusing a hero with the Amulet who climbs out of
+    /// Gehennom: sometimes he is thrown back down instead. True if that
+    /// happened.
+    fn mysterious_force(&mut self) -> bool {
+        let here = self.here();
+        let Some(info) = self.w.dungeon.info(here.dungeon).cloned() else { return false };
+        if !info.hellish || !self.hero_has_amulet() || here.level as i32 >= info.levels as i32 - 3 {
+            return false;
+        }
+        let resistance = 4 + self.w.flags.mystery_force;
+        if self.rng().rn2(resistance) != 0 {
+            return false;
+        }
+        let odds = 3 + self.w.hero.alignment.value();
+        let mut diff = if odds <= 1 { 0 } else { self.rng().rn2(odds) };
+        let mut target = here;
+        if diff != 0 {
+            let down = self.rng().rnd(diff);
+            target.level = (here.level as i32 + down).min(info.levels as i32) as u8;
+            diff = target.level as i32 - here.level as i32;
+            let tower = |s: Option<&str>| matches!(s, Some("wizard1" | "wizard2" | "wizard3"));
+            if self.in_wizard_tower(self.w.hero.pos) && !tower(self.w.dungeon.special(target)) {
+                diff = 0;
+            }
+        }
+        if diff == 0 {
+            target = here;
+        }
+        self.msg("A mysterious force momentarily surrounds you...");
+        let more = self.rng().rn2(diff + 2);
+        self.w.flags.mystery_force += more;
+        if target == here {
+            self.teleport_hero_anywhere();
+        } else {
+            self.change_level(target, Arrival::Stairs { from: here, up: false });
+        }
+        true
     }
 
     /// `enexto()`: nearest empty floor around `p`, not the hero's square.
