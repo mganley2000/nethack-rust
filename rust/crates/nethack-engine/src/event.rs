@@ -43,4 +43,6 @@ pub enum GameEvent {
     LevelChanged { from: LevelKey, to: LevelKey },
     Sound(String),
     HeroDied { cause: String },
+    /// A level was built from bones; the client may delete that bones file.
+    BonesLoaded { key: LevelKey },
 }

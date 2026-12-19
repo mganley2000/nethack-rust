@@ -29,6 +29,9 @@ pub struct NewGame {
     /// Without it the dungeon has ordinary levels only.
     pub data_dir: Option<PathBuf>,
     pub pet: bool,
+    /// Bones from earlier games (see [`crate::save::load_bones_dir`]).
+    #[serde(default)]
+    pub bones: Vec<crate::save::Bones>,
 }
 
 impl Default for NewGame {
@@ -42,6 +45,7 @@ impl Default for NewGame {
             alignment: None,
             data_dir: default_data_dir(),
             pet: true,
+            bones: Vec::new(),
         }
     }
 }
@@ -282,6 +286,8 @@ impl Game {
             data_dir: cfg.data_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
             catalog_signature: signature,
             flags: GameFlags::default(),
+            bones_pool: Vec::new(),
+            bones_made: None,
         };
         let mut g = Game {
             cat,
@@ -292,6 +298,7 @@ impl Game {
             interrupted: false,
         };
 
+        g.add_bones(cfg.bones.clone());
         g.ensure_level(start);
         let arrival = g.arrival_pos(start, true);
         g.w.hero.pos = arrival;

@@ -5,6 +5,7 @@ mod dungeon;
 mod items_combat;
 mod levels;
 mod roles;
+mod saves;
 mod scaffold;
 mod soak;
 mod space_hero;

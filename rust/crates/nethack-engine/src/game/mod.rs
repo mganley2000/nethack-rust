@@ -16,7 +16,7 @@ use crate::command::{Choice, Command, CommandError, Ending, Prompt, PromptKind, 
 use crate::entity::{Monster, Object};
 use crate::event::GameEvent;
 use crate::geom::Grid;
-use crate::hero::{Alignment, Gender, Hero};
+use crate::hero::{Gender, Hero};
 use crate::identify::Discoveries;
 use crate::ids::{MonsterId, ObjectId, Store};
 use crate::rng::Rng;
@@ -54,6 +54,12 @@ pub struct World {
     pub catalog_signature: String,
     /// One-shot counters keyed by name (oracle consultations, shop visits...).
     pub flags: GameFlags,
+    /// Bones from earlier games that matching levels may use.
+    #[serde(default)]
+    pub bones_pool: Vec<crate::save::Bones>,
+    /// Bones this game left when the hero died.
+    #[serde(default)]
+    pub bones_made: Option<crate::save::Bones>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -160,6 +166,11 @@ pub struct Game {
 }
 
 impl Game {
+    /// A game around restored state; vision is recomputed by the caller.
+    pub(crate) fn from_world(w: World, cat: Arc<Catalog>) -> Game {
+        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false }
+    }
+
     pub fn catalog(&self) -> &Catalog {
         &self.cat
     }
@@ -318,16 +329,8 @@ impl Game {
         self.cat.object_id(id).unwrap_or_else(|| panic!("catalog lacks object {id}"))
     }
 
-    pub(crate) fn mkind_of(&self, id: &str) -> MonsterKind {
-        self.cat.monster_id(id).unwrap_or_else(|| panic!("catalog lacks monster {id}"))
-    }
-
     pub(crate) fn is_kind(&self, obj: ObjectId, id: &str) -> bool {
         self.otyp(obj).is_some_and(|k| self.cat.object(k).id == id)
-    }
-
-    pub(crate) fn hero_alignment(&self) -> Alignment {
-        self.w.hero.alignment
     }
 
     pub(crate) fn hero_gender(&self) -> Gender {

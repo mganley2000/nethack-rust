@@ -14,6 +14,8 @@ pub enum Input {
     Inventory,
     Help,
     Redraw,
+    /// Save and leave (`S`).
+    Save,
     Quit,
     Nothing,
 }
@@ -87,6 +89,7 @@ pub fn input(key: &KeyEvent) -> Input {
         '#' => return Input::Extended,
         'i' => return Input::Inventory,
         '?' => return Input::Help,
+        'S' => return Input::Save,
         'Q' => return Input::Quit,
         _ => return Input::Nothing,
     })
@@ -115,7 +118,7 @@ pub const HELP: &[&str] = &[
     ", pick up   d drop   w wield   W wear   T take off   P put on   R remove",
     "e eat   q quaff   r read   z zap   t throw   f fire   Z cast   a apply",
     "i inventory   # extended command (pray, sit, chat, loot, offer, pay)",
-    "^R redraw   Q quit",
+    "^R redraw   S save and quit   Q quit without saving",
 ];
 
 #[cfg(test)]

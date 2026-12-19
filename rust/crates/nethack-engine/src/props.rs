@@ -96,10 +96,6 @@ impl Game {
         self.hero_has(Property::Stunned)
     }
 
-    pub(crate) fn hallucinating(&self) -> bool {
-        self.hero_has(Property::Halluc) && !self.hero_has(Property::HallucRes)
-    }
-
     pub(crate) fn levitating(&self) -> bool {
         self.hero_has(Property::Levitation)
     }

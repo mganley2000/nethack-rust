@@ -1,7 +1,7 @@
 //! What the hero can see (`src/vision.c`, simplified to line-of-sight plus
 //! lighting) and the [`PlayerView`] built from it.
 
-use nethack_content::{Attribute, MonFlag, ObjectClass, Property};
+use nethack_content::{Attribute, MonFlag, Property};
 
 use crate::game::Game;
 use crate::geom::{line, Grid, Pos, COLNO, ROWNO};
@@ -313,9 +313,5 @@ impl Game {
                 level.memory[p].terrain = Some(t);
             }
         }
-    }
-
-    pub(crate) fn object_class_at(&self, p: Pos, class: ObjectClass) -> bool {
-        self.lvl().objects_at(p).iter().any(|o| self.otyp(*o).is_some_and(|k| self.cat.object(k).class == class))
     }
 }

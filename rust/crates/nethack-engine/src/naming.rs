@@ -356,22 +356,6 @@ impl Game {
         }
     }
 
-    pub(crate) fn mon_nam_cap(&self, id: MonsterId) -> String {
-        capitalize(&self.mon_nam(id))
-    }
-
-    /// "a jackal" for first mentions.
-    pub(crate) fn a_monnam(&self, id: MonsterId) -> String {
-        if !self.can_see_monster(id) {
-            return "something".into();
-        }
-        let m = self.mon(id).expect("monster");
-        if m.name.is_some() || self.cat.monster(m.kind).has(MonFlag::Pname) {
-            return self.mon_nam(id);
-        }
-        an(&self.species_name(id))
-    }
-
     pub(crate) fn pronoun(&self, id: MonsterId) -> &'static str {
         match self.mon(id) {
             Some(m) if self.cat.monster(m.kind).has(MonFlag::Neuter) => "it",

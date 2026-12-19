@@ -17,6 +17,7 @@ impl Game {
         if kind == EndKind::Died {
             self.msg("You die...");
             self.event(GameEvent::HeroDied { cause: cause.to_string() });
+            self.maybe_make_bones();
         }
         let ending = Ending { kind: kind.clone(), cause: cause.to_string(), turn: self.w.turn, score: self.score(&kind), depth: self.depth() };
         self.w.state = TurnState::GameOver(ending);

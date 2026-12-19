@@ -9,17 +9,26 @@ mod render;
 mod term;
 
 use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use nethack_engine::save;
 use nethack_engine::{Catalog, Command, Game, GameEvent, NewGame, TurnOutcome, TurnState};
 
 use keys::Input;
 use term::Term;
 
-const USAGE: &str = "usage: nethack [--seed N] [--name NAME] [--role ROLE] [--race RACE] [--no-pet]";
+const USAGE: &str = "usage: nethack [--seed N] [--name NAME] [--role ROLE] [--race RACE] [--no-pet] [--dir DIR]";
 
-fn parse_args() -> Result<NewGame, String> {
+struct Options {
+    game: NewGame,
+    /// Saves, bones, and scores live here.
+    dir: PathBuf,
+}
+
+fn parse_args() -> Result<Options, String> {
     let mut cfg = NewGame { seed: seed_from_clock(), ..Default::default() };
+    let mut dir = PathBuf::from("nethack-data");
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
@@ -29,11 +38,12 @@ fn parse_args() -> Result<NewGame, String> {
             "--role" => cfg.role = Some(value()?),
             "--race" => cfg.race = Some(value()?),
             "--no-pet" => cfg.pet = false,
+            "--dir" => dir = PathBuf::from(value()?),
             "-h" | "--help" => return Err(USAGE.into()),
             other => return Err(format!("unknown option {other}\n{USAGE}")),
         }
     }
-    Ok(cfg)
+    Ok(Options { game: cfg, dir })
 }
 
 fn seed_from_clock() -> u64 {
@@ -50,23 +60,29 @@ fn messages(out: &TurnOutcome) -> Vec<String> {
         .collect()
 }
 
-/// Turn the next key (or keys) into a command, or `None` to quit.
-fn read_command(term: &mut Term, game: &Game) -> io::Result<Option<Command>> {
+/// What the player chose to do instead of a game command.
+enum Leave {
+    Save,
+    Quit,
+}
+
+/// Turn the next key (or keys) into a command, or a way out of the game.
+fn read_command(term: &mut Term, game: &Game) -> io::Result<Result<Command, Leave>> {
     loop {
         let key = term.key()?;
         match keys::input(&key) {
-            Input::Cmd(c) => return Ok(Some(c)),
+            Input::Cmd(c) => return Ok(Ok(c)),
             Input::FightPrefix => {
                 term.top_line("In what direction?")?;
                 if let Some(d) = keys::direction(&term.key()?) {
-                    return Ok(Some(Command::Fight(d)));
+                    return Ok(Ok(Command::Fight(d)));
                 }
                 term.top_line("")?;
             }
             Input::Extended => {
                 if let Some(name) = term.read_line("# ")? {
                     match keys::extended(&name) {
-                        Some(c) => return Ok(Some(c)),
+                        Some(c) => return Ok(Ok(c)),
                         None => term.top_line(&format!("#{name}: unknown extended command."))?,
                     }
                 }
@@ -85,10 +101,17 @@ fn read_command(term: &mut Term, game: &Game) -> io::Result<Option<Command>> {
                 term.overlay("Commands:", &lines)?;
             }
             Input::Redraw => term.redraw()?,
+            Input::Save => {
+                term.top_line("Really save? [yn] (n)")?;
+                if matches!(term.key()?.code, crossterm::event::KeyCode::Char('y' | 'Y')) {
+                    return Ok(Err(Leave::Save));
+                }
+                term.top_line("")?;
+            }
             Input::Quit => {
                 term.top_line("Really quit? [yn] (n)")?;
                 if matches!(term.key()?.code, crossterm::event::KeyCode::Char('y' | 'Y')) {
-                    return Ok(None);
+                    return Ok(Err(Leave::Quit));
                 }
                 term.top_line("")?;
             }
@@ -97,25 +120,38 @@ fn read_command(term: &mut Term, game: &Game) -> io::Result<Option<Command>> {
     }
 }
 
-fn play(game: &mut Game, first: TurnOutcome) -> io::Result<Option<String>> {
+/// How the session ended.
+enum Outcome {
+    Saved,
+    Quit,
+    Over,
+}
+
+fn play(game: &mut Game, first: TurnOutcome, bones_dir: &Path) -> io::Result<Outcome> {
     let mut term = Term::new()?;
     let mut out = first;
     loop {
+        for e in &out.events {
+            if let GameEvent::BonesLoaded { key } = e {
+                save::remove_bones_file(bones_dir, *key);
+            }
+        }
         term.draw(&out.view)?;
         term.messages(&messages(&out))?;
         let cmd = match &out.state {
             TurnState::GameOver(end) => {
                 term.messages(&[format!("{} on turn {} with {} points.  --More--", end.cause, end.turn, end.score)])?;
                 term.key()?;
-                return Ok(Some(format!("{}: {} (turn {}, {} points)", game.hero().name, end.cause, end.turn, end.score)));
+                return Ok(Outcome::Over);
             }
             TurnState::NeedChoice(p) => match prompt::answer(&mut term, p)? {
                 Some(choice) => Command::Choose(choice),
                 None => Command::Cancel,
             },
             TurnState::Idle => match read_command(&mut term, game)? {
-                Some(c) => c,
-                None => return Ok(None),
+                Ok(c) => c,
+                Err(Leave::Save) => return Ok(Outcome::Saved),
+                Err(Leave::Quit) => return Ok(Outcome::Quit),
             },
         };
         match game.submit(cmd) {
@@ -128,24 +164,63 @@ fn play(game: &mut Game, first: TurnOutcome) -> io::Result<Option<String>> {
     }
 }
 
+/// Restore a saved game, or start a new one with any bones on hand.
+fn start(opts: Options, cat: Arc<Catalog>) -> Result<(Game, TurnOutcome), String> {
+    let save_path = opts.dir.join("save.json");
+    if save_path.exists() {
+        let game = save::load_file(&save_path, cat).map_err(|e| format!("cannot restore {}: {e}", save_path.display()))?;
+        // Like vanilla, a restored save is removed so it cannot be reused.
+        let _ = std::fs::remove_file(&save_path);
+        let out = TurnOutcome { events: vec![GameEvent::Message("Restoring save file...".into())], view: game.view(), state: game.state().clone() };
+        return Ok((game, out));
+    }
+    let mut cfg = opts.game;
+    cfg.bones = save::load_bones_dir(&opts.dir.join("bones"), &cat);
+    Game::new(cfg, cat).map_err(|e| format!("cannot start: {e}"))
+}
+
 fn main() {
-    let cfg = match parse_args() {
-        Ok(c) => c,
+    let opts = match parse_args() {
+        Ok(o) => o,
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(2);
         }
     };
-    let (mut game, first) = match Game::new(cfg, Arc::new(Catalog::builtin())) {
+    let dir = opts.dir.clone();
+    let bones_dir = dir.join("bones");
+    let (mut game, first) = match start(opts, Arc::new(Catalog::builtin())) {
         Ok(g) => g,
         Err(e) => {
-            eprintln!("cannot start: {e}");
+            eprintln!("{e}");
             std::process::exit(1);
         }
     };
-    match play(&mut game, first) {
-        Ok(Some(summary)) => println!("{summary}"),
-        Ok(None) => println!("Goodbye."),
+    match play(&mut game, first, &bones_dir) {
+        Ok(Outcome::Saved) => match save::save_file(&dir.join("save.json"), &game) {
+            Ok(()) => println!("Saved in {}.", dir.join("save.json").display()),
+            Err(e) => {
+                eprintln!("could not save: {e}");
+                std::process::exit(1);
+            }
+        },
+        Ok(Outcome::Quit) => println!("Goodbye."),
+        Ok(Outcome::Over) => {
+            if let Some(b) = game.bones() {
+                let _ = save::save_bones_file(&bones_dir, b);
+            }
+            if let Some(entry) = game.score_entry() {
+                let path = dir.join("scores.json");
+                let rank = save::record_score(&path, entry.clone()).unwrap_or(None);
+                println!("{}: {} ({} points, turn {})", entry.name, entry.cause, entry.score, entry.turn);
+                if let Some(r) = rank {
+                    println!("You made the high score list at rank {r}.");
+                }
+                for (i, e) in save::load_scores(&path).iter().take(10).enumerate() {
+                    println!("{:3}. {:>8}  {} the {}, {} on level {}", i + 1, e.score, e.name, e.role, e.cause, e.depth);
+                }
+            }
+        }
         Err(e) => {
             eprintln!("terminal error: {e}");
             std::process::exit(1);
