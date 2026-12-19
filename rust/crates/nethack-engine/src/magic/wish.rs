@@ -14,6 +14,7 @@ struct Wish {
     /// Requested enchantment, if any (`+2`, `-1`).
     spe: Option<i32>,
     proof: bool,
+    poisoned: bool,
     artifact: Option<ArtifactKind>,
 }
 
@@ -106,7 +107,7 @@ impl Game {
                 s = rest.to_string();
             }
         }
-        let (mut buc, mut spe, mut proof) = (None, None, false);
+        let (mut buc, mut spe, mut proof, mut poisoned) = (None, None, false, false);
         loop {
             let before = s.clone();
             for (word, b) in [("blessed ", Buc::Blessed), ("holy ", Buc::Blessed), ("cursed ", Buc::Cursed), ("unholy ", Buc::Cursed), ("uncursed ", Buc::Uncursed)] {
@@ -114,6 +115,10 @@ impl Game {
                     buc = Some(b);
                     s = rest.to_string();
                 }
+            }
+            if let Some(rest) = s.strip_prefix("poisoned ") {
+                poisoned = true;
+                s = rest.to_string();
             }
             for word in ["fixed ", "rustproof ", "fireproof ", "erodeproof ", "corrodeproof ", "rotproof ", "greased "] {
                 if let Some(rest) = s.strip_prefix(word) {
@@ -134,21 +139,21 @@ impl Game {
             }
         }
         if s == "water" && buc.is_some() {
-            return Some(Wish { kind: self.cat.object_id("POT_WATER")?, quantity, buc, spe, proof, artifact: None });
+            return Some(Wish { kind: self.cat.object_id("POT_WATER")?, quantity, buc, spe, proof, poisoned, artifact: None });
         }
         if let Some((i, art)) = self.cat.artifacts.iter().enumerate().find(|(_, a)| {
             let n = a.name.to_lowercase();
             n == s || n.strip_prefix("the ") == Some(s.as_str())
         }) {
             let kind = self.cat.object_id(&art.base)?;
-            return Some(Wish { kind, quantity: 1, buc, spe, proof, artifact: Some(ArtifactKind(i as u16)) });
+            return Some(Wish { kind, quantity: 1, buc, spe, proof, poisoned, artifact: Some(ArtifactKind(i as u16)) });
         }
         let kind = self.object_for_name(&s).or_else(|| self.object_for_name(&singular(&s)))?;
         let def = self.cat.object(kind);
         if def.no_wish || def.unique {
             return None;
         }
-        Some(Wish { kind, quantity, buc, spe, proof, artifact: None })
+        Some(Wish { kind, quantity, buc, spe, proof, poisoned, artifact: None })
     }
 
     pub(crate) fn wish_understood(&self, text: &str) -> bool {
@@ -207,6 +212,11 @@ impl Game {
             o.erode_proof |= w.proof;
             o.artifact = w.artifact;
             o.desc_known = true;
+        }
+        if w.poisoned && self.is_poisonable(id) {
+            if let Some(o) = self.obj_mut(id) {
+                o.poisoned = luck >= 0;
+            }
         }
         if self.inventory_full() {
             let name = self.doname(id);

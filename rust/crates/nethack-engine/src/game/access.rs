@@ -131,6 +131,7 @@ impl Game {
             && x.buc_known == y.buc_known
             && x.eroded == y.eroded
             && x.erode_proof == y.erode_proof
+            && x.poisoned == y.poisoned
             && x.corpse_of == y.corpse_of
             && x.name == y.name
             && x.unpaid == y.unpaid

@@ -121,12 +121,15 @@ impl Game {
     }
 
     /// `m_initthrow()`.
-    fn m_initthrow(&mut self, id: MonsterId, kind: &str, n: i32) {
+    pub(crate) fn m_initthrow(&mut self, id: MonsterId, kind: &str, n: i32) {
         let Some(k) = self.cat.object_id(kind) else { return };
         let o = self.make_object(k, true);
         let q = self.rng().rn1(n, 3);
         if let Some(x) = self.obj_mut(o) {
             x.quantity = q;
+            if kind == "ORCISH_ARROW" {
+                x.poisoned = true;
+            }
         }
         self.give_monster_merged(o, id);
     }
@@ -1071,7 +1074,7 @@ impl Game {
             }
             let Some(k) = self.cat.object_id(kind) else { continue };
             let od = self.cat.object(k);
-            let launcher = if od.ammo {
+            let launcher = if od.is_ammo() {
                 let l = match od.skill.as_deref() {
                     Some("P_BOW") => ["YUMI", "ELVEN_BOW", "BOW", "ORCISH_BOW"].iter().find_map(|b| self.oselect(id, b)),
                     Some("P_SLING") => self.oselect(id, "SLING"),

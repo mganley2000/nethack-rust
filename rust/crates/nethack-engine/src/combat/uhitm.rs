@@ -124,6 +124,7 @@ impl Game {
             }
         }
         dmg = (dmg + self.damage_bonus_from_str() + self.ring_bonus("RIN_INCREASE_DAMAGE")).max(1);
+        let poison = weapon.filter(|w| self.is_poisoned(*w)).map(|w| (w, self.hero_weapon_poison(w, id, &mut dmg)));
         self.event(GameEvent::Attack { attacker: Actor::Hero, defender: Actor::Monster(id), hit: true, damage: dmg });
         let dead = match self.mon_mut(id) {
             Some(mm) => {
@@ -134,10 +135,19 @@ impl Game {
         };
         if dead {
             self.monster_dies(id, Killer::Hero);
+            if let Some((w, p)) = poison {
+                self.weapon_poison_messages(super::poison::WeaponPoison { wore_off: p.wore_off, ..Default::default() }, w, id);
+            }
             self.passive_defense(&def, m.mlevel, true, false, &name, bare);
             return;
         }
         self.msg(format!("You hit {name}!"));
+        if let Some((w, p)) = poison {
+            if self.weapon_poison_messages(p, w, id) {
+                self.passive_defense(&def, m.mlevel, true, false, &name, bare);
+                return;
+            }
+        }
         self.passive_defense(&def, m.mlevel, true, true, &name, bare);
         if self.is_over() || self.mon(id).is_none() {
             return;

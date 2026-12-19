@@ -76,6 +76,9 @@ pub struct Object {
     /// Extra weight beyond the catalog's (a punishment ball grown heavier).
     #[serde(default)]
     pub weight_bonus: i32,
+    /// Coated with poison (`opoisoned`); only poisonable weapons use it.
+    #[serde(default)]
+    pub poisoned: bool,
 }
 
 impl Object {
@@ -104,6 +107,7 @@ impl Object {
             eaten: 0,
             no_charge: false,
             weight_bonus: 0,
+            poisoned: false,
         }
     }
 

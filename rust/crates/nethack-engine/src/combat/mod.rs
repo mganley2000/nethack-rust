@@ -6,6 +6,7 @@ mod mcastu;
 mod mhitm;
 mod mhitu;
 mod mthrow;
+mod poison;
 mod ranged;
 mod throw;
 mod uhitm;
@@ -218,10 +219,16 @@ impl Game {
 
     /// A monster's hit points ran out (`xkilled()` / `monkilled()`).
     pub(crate) fn monster_dies(&mut self, id: MonsterId, by: Killer) {
+        self.monster_dies_msg(id, by, true);
+    }
+
+    /// [`Game::monster_dies`]; without `tell` the hero's kill goes
+    /// unannounced (`XKILL_NOMSG`), as after "The poison was deadly...".
+    pub(crate) fn monster_dies_msg(&mut self, id: MonsterId, by: Killer, tell: bool) {
         let Some(m) = self.mon(id).cloned() else { return };
         let seen = self.can_see_monster(id);
         let name = self.mon_nam(id);
-        if by == Killer::Hero {
+        if by == Killer::Hero && tell {
             let verb = if self.cat.monster(m.kind).has(MonFlag::Undead) { "destroy" } else { "kill" };
             self.msg(format!("You {verb} {name}!"));
         }
@@ -247,7 +254,7 @@ impl Game {
                 }
                 self.gain_experience(exp);
             }
-            Killer::Monster(_) | Killer::Trap if seen => self.msg(format!("{} is killed!", crate::naming::capitalize(&name))),
+            Killer::Monster(_) | Killer::Trap if seen && tell => self.msg(format!("{} is killed!", crate::naming::capitalize(&name))),
             Killer::Monster(_) | Killer::Trap => {}
         }
         if let Killer::Monster(k) = by {
@@ -262,8 +269,13 @@ impl Game {
             self.wizard_gone();
         }
         let (key, pos) = (m.level, m.pos);
+        let boom = self.cat.monster(m.kind).attacks.iter().copied().find(|a| a.at == AttackType::Boom);
         if key == self.here() {
-            if self.leaves_corpse(m.kind) {
+            if let Some(a) = boom {
+                let def = self.cat.monster(m.kind).clone();
+                let by = if by == Killer::Hero { Killer::Hero } else { Killer::Trap };
+                self.monster_bursts(&def.name, pos, def.level, &a, by);
+            } else if self.leaves_corpse(m.kind) {
                 let corpse = self.make_corpse(m.kind, pos);
                 if self.is_rider(m.kind) {
                     self.start_rider_revival(corpse);
@@ -298,6 +310,12 @@ impl Game {
 
     /// Damage to the hero from any source, ending the game at zero.
     pub(crate) fn hurt_hero(&mut self, dmg: i32, killer: &str) {
+        self.hurt_hero_as(dmg, &format!("killed by {killer}"));
+    }
+
+    /// [`Game::hurt_hero`] with the whole cause of death ("poisoned by a
+    /// dart", "caught herself in her own fireball").
+    pub(crate) fn hurt_hero_as(&mut self, dmg: i32, cause: &str) {
         if dmg <= 0 {
             return;
         }
@@ -315,7 +333,7 @@ impl Game {
         }
         self.w.hero.hp -= dmg;
         if self.w.hero.hp < 1 {
-            self.hero_dies(&format!("killed by {killer}"), crate::command::EndKind::Died);
+            self.hero_dies(cause, crate::command::EndKind::Died);
         }
     }
 

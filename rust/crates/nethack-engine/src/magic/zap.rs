@@ -226,6 +226,9 @@ impl Game {
                 obvious |= self.beam_hits_monster(effect, m, source);
                 break;
             }
+            if effect == "UNDEAD_TURNING" && self.revive_corpses_at(p) {
+                obvious = true;
+            }
             let t = self.lvl().terrain(p);
             if let Terrain::Door(state) = t {
                 if let Some(done) = self.beam_hits_door(effect, p, state) {
@@ -330,7 +333,11 @@ impl Game {
                     mm.invisible = true;
                 }
             }
-            "UNDEAD_TURNING" if def.has(MonFlag::Undead) => {
+            "UNDEAD_TURNING" if !def.has(MonFlag::Undead) => {
+                return self.unturn_dead(Some(id), true) > 0 && seen;
+            }
+            "UNDEAD_TURNING" => {
+                self.unturn_dead(Some(id), true);
                 let t = self.rng().rnd(10) + 10;
                 if let Some(mm) = self.mon_mut(id) {
                     mm.flee = mm.flee.max(t);
@@ -528,7 +535,7 @@ impl Game {
                 self.heal_hero(d, 0, false, false);
             }
             "DRAIN_LIFE" => self.lose_level(Some("life drainage")),
-            "UNDEAD_TURNING" => self.msg("You shudder in dread."),
+            "UNDEAD_TURNING" => self.unturn_you(true),
             "POLYMORPH" => self.polyself(),
             _ => return false,
         }

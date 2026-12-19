@@ -189,4 +189,20 @@ impl ObjectDef {
     pub fn is_generic(&self) -> bool {
         self.id.starts_with("GENERIC_") || self.id == "STRANGE_OBJECT"
     }
+
+    /// `is_ammo()`: fired from a bow, sling, or crossbow.
+    pub fn is_ammo(&self) -> bool {
+        self.ammo && matches!(self.skill.as_deref(), Some("P_BOW" | "P_SLING" | "P_CROSSBOW"))
+    }
+
+    /// `is_missile()`: darts, shuriken, and boomerangs, thrown by hand.
+    pub fn is_missile(&self) -> bool {
+        self.ammo && matches!(self.skill.as_deref(), Some("P_DART" | "P_SHURIKEN" | "P_BOOMERANG"))
+    }
+
+    /// `is_poisonable()` for weapons: ammunition, darts, and shuriken can
+    /// be coated with poison.
+    pub fn is_poisonable(&self) -> bool {
+        self.class == ObjectClass::Weapon && self.ammo && matches!(self.skill.as_deref(), Some("P_BOW" | "P_SLING" | "P_CROSSBOW" | "P_DART" | "P_SHURIKEN"))
+    }
 }

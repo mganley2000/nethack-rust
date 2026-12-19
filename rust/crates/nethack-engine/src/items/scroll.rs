@@ -204,15 +204,32 @@ impl Game {
                 }
             }
             "SCR_FIRE" => {
+                let cval = o.buc.sign();
+                let dam = (2 * (self.rng().rn1(3, 3) + 2 * cval) + 1) / 3;
                 if confused {
-                    self.msg("Oh, look, what a pretty fire in your hands.");
-                    self.hurt_hero(1, "scroll of fire");
+                    let resists = self.hero_has(Property::FireRes);
+                    self.monsters_see_resist(crate::entity::monster::seen::FIRE, resists);
+                    if !resists {
+                        self.msg("The scroll catches fire and you burn your hands.");
+                        self.hurt_hero(1, "a scroll of fire");
+                    } else if self.blind() {
+                        self.msg("You feel a pleasant warmth in your hands.");
+                    } else {
+                        self.msg("Oh, look, what a pretty fire in your hands.");
+                    }
                     return true;
                 }
-                self.msg("The scroll erupts in a tower of flame!");
-                let cval = o.buc.sign() + 1;
-                let dam = (2 * (self.rng().rn1(3, 3) + 2 * cval) + 1) / 3;
-                self.fire_blast(dam);
+                if blessed {
+                    if !self.w.discoveries.is_known(&self.cat, o.kind) {
+                        self.msg("This is a scroll of fire!");
+                    }
+                    self.msg("Where do you want to center the explosion?");
+                    let prompt = crate::command::Prompt { text: "Pick the desired position.".into(), kind: crate::command::PromptKind::Position { start: self.w.hero.pos } };
+                    self.ask(prompt, crate::asks::PendingEffect::FireScroll { dam: dam * 5 });
+                    return true;
+                }
+                let hero = self.w.hero.pos;
+                self.scroll_fire_at(hero, dam);
             }
             "SCR_EARTH" => self.scroll_of_earth(blessed, cursed),
             "SCR_CREATE_MONSTER" => {
@@ -333,21 +350,12 @@ impl Game {
         true
     }
 
-    /// Fire centered on the hero, burning neighbors too (`explode()`).
-    fn fire_blast(&mut self, dam: i32) {
-        if self.hero_has(Property::FireRes) {
-            self.msg("The flames don't affect you.");
-        } else {
-            self.hurt_hero(dam, "scroll of fire");
+    /// The end of `seffect_fire()`: the tower of flame at `center`.
+    pub(crate) fn scroll_fire_at(&mut self, center: crate::geom::Pos, dam: i32) {
+        if center == self.w.hero.pos {
+            self.msg("The scroll erupts in a tower of flame!");
         }
-        let around: Vec<MonsterId> = self.w.hero.pos.neighbors().filter_map(|p| self.monster_at(p)).collect();
-        for m in around {
-            let resists = self.mon(m).is_some_and(|mm| self.cat.monster(mm.kind).resists(nethack_content::Resist::Fire));
-            if resists {
-                continue;
-            }
-            self.damage_monster(m, dam, crate::combat::Killer::Hero);
-        }
+        self.explode(center, crate::event::Blast::Fire, dam, "tower of flame", crate::explode::ExplSource::Scroll, crate::combat::Killer::Hero);
     }
 
     /// `drop_boulder_on_player()` and the boulders around it.

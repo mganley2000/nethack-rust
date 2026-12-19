@@ -26,6 +26,8 @@ pub(crate) enum Approach {
     Toward,
     Away,
     Random,
+    /// Stay between these squared distances from the goal (`appr == -2`).
+    Keep { min: i32, max: i32 },
 }
 
 impl Game {
@@ -221,13 +223,8 @@ impl Game {
             Some(_) => Approach::Toward,
             None => Approach::Random,
         };
-        if how == Approach::Toward && !m.peaceful && m.pos.dist2(hero) < 25 && self.clear_line(m.pos, hero) {
-            let has_launcher = self.select_rwep(id).is_some_and(|(o, l)| l.is_some_and(|l| l != o));
-            let pole = m.wielded.is_some_and(|w| self.otyp(w).is_some_and(|k| self.cat.object(k).skill.as_deref() == Some("P_POLEARMS"))) && m.pos.dist2(hero) <= 5;
-            let ranged = self.ranged_attack_available(id) && (m.hp < (m.hpmax + 1) / 3 || m.spec_cooldown == 0);
-            if has_launcher || pole || ranged {
-                how = Approach::Away;
-            }
+        if let (Approach::Toward, Some(g)) = (how, goal) {
+            how = self.balks_at_approaching(id, g).unwrap_or(how);
         }
         if !m.peaceful || self.rng().rn2(10) == 0 {
             let in_line = self.m_lined_up(id).is_some() && m.pos.dist(hero) <= self.str_score() / 2 + 1;
@@ -264,6 +261,35 @@ impl Game {
             return MoveStatus::Done;
         }
         MoveStatus::Moved
+    }
+
+    /// `m_balks_at_approaching()`: a hostile that can see the hero within
+    /// 5 squares holds back if it can fight from where it is: launcher
+    /// and ammunition, a polearm in reach, a breath or spell ready (or
+    /// too hurt to close in); an aklys keeps to its throwing range.
+    pub(crate) fn balks_at_approaching(&mut self, id: MonsterId, target: Pos) -> Option<Approach> {
+        let m = self.mon(id)?.clone();
+        let def = self.cat.monster(m.kind).clone();
+        let edist = m.pos.dist2(target);
+        let sees = (!self.hero_has(Property::Invis) || def.has(MonFlag::SeeInvis)) && self.clear_line(m.pos, self.w.hero.pos);
+        if m.peaceful || edist >= 25 || !sees {
+            return None;
+        }
+        if self.select_rwep(id).is_some_and(|(o, l)| l.is_some_and(|l| l != o)) {
+            return Some(Approach::Away);
+        }
+        let wep = m.wielded.and_then(|w| self.otyp(w)).map(|k| self.cat.object(k).clone());
+        let pole = wep.as_ref().is_some_and(|d| matches!(d.skill.as_deref(), Some("P_POLEARMS" | "P_LANCE")) && matches!(d.class, nethack_content::ObjectClass::Weapon | nethack_content::ObjectClass::Tool));
+        if pole && edist <= 5 {
+            return Some(Approach::Away);
+        }
+        if wep.as_ref().is_some_and(|d| d.id == "AKLYS") {
+            return Some(Approach::Keep { min: 4, max: 16 });
+        }
+        if self.ranged_attack_available(id) && (m.hp < (m.hpmax + 1) / 3 || m.spec_cooldown == 0) {
+            return Some(Approach::Away);
+        }
+        None
     }
 
     /// `dog_move()`: eat, fight hostiles next to the pet, else stay near
@@ -330,6 +356,22 @@ impl Game {
         }
         let to = match (how, goal) {
             (Approach::Random, _) | (_, None) => *self.rng().choose(&options).expect("options"),
+            (Approach::Keep { min, max }, Some(g)) => {
+                // `m_move()`'s choice for `appr == -2`: the first square,
+                // replaced by any that backs off when too close or closes
+                // in when too far.
+                let mut best = options[0];
+                let mut bdist = best.dist2(g);
+                for &p in &options[1..] {
+                    let nd = p.dist2(g);
+                    let nearer = nd < bdist;
+                    if (nd <= min && !nearer) || (nd >= max && nearer) {
+                        best = p;
+                        bdist = nd;
+                    }
+                }
+                best
+            }
             (Approach::Toward, Some(g)) | (Approach::Away, Some(g)) => {
                 let score = |p: &Pos| if how == Approach::Toward { p.dist2(g) } else { -p.dist2(g) };
                 let best = options.iter().map(score).min().expect("options");

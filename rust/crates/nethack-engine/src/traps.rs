@@ -78,21 +78,23 @@ impl Game {
                     t.ammo -= 1;
                 }
                 self.msg(format!("{} shoots out at you!", capitalize(&an(what))));
+                let poisoned = kind == TrapKind::Dart && self.rng().rn2(6) == 0;
                 // thitu(8): AC plus the trap's level must beat a d20.
                 let ac = self.hero_ac();
                 if ac + 8 > self.rng().rnd(20) {
                     self.msg(format!("You are hit by {}!", an(what)));
                     let dmg = if kind == TrapKind::Arrow { self.rng().d(1, 6) } else { self.rng().d(1, 3) };
                     self.hurt_hero(dmg, &an(what));
-                    if kind == TrapKind::Dart && self.rng().rn2(6) == 0 && !self.hero_has(Property::PoisonRes) {
-                        self.msg("The dart was poisoned!");
-                        let a = self.w.hero.attr_mut(Attribute::Con);
-                        *a = (*a - 1).max(3);
+                    if poisoned && !self.is_over() {
+                        self.poisoned("dart", Attribute::Con, "little dart", 10, true);
                     }
                 } else {
                     self.msg(format!("{} misses you.", capitalize(&an(what))));
                     let ammo = self.kind_of(if kind == TrapKind::Arrow { "ARROW" } else { "DART" });
                     let o = self.make_object(ammo, false);
+                    if let Some(x) = self.obj_mut(o) {
+                        x.poisoned = poisoned;
+                    }
                     self.place_here(o, p);
                 }
             }
@@ -194,10 +196,8 @@ impl Game {
                     self.msg("You land on a set of sharp iron spikes!");
                     let d = self.rng().rnd(10);
                     self.hurt_hero(d, "a pit of iron spikes");
-                    if self.rng().rn2(6) == 0 && !self.hero_has(Property::PoisonRes) {
-                        self.msg("The spikes were poisoned!");
-                        let a = self.w.hero.attr_mut(Attribute::Str);
-                        *a = (*a - 1).max(3);
+                    if !self.is_over() && self.rng().rn2(6) == 0 {
+                        self.poisoned("spikes", Attribute::Str, "fall onto poison spikes", 8, false);
                     }
                 } else {
                     let d = self.rng().rnd(6);

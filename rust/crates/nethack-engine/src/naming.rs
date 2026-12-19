@@ -23,6 +23,15 @@ pub fn an(word: &str) -> String {
     }
 }
 
+/// `s_suffix()`: "gas spore's", "Medusa's", "dogs'".
+pub fn possessive(s: &str) -> String {
+    if s.ends_with('s') {
+        format!("{s}'")
+    } else {
+        format!("{s}'s")
+    }
+}
+
 pub fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
@@ -213,7 +222,8 @@ impl Game {
             2 => format!("very {} ", erosion_word(def.material, "")),
             _ => format!("thoroughly {} ", erosion_word(def.material, "")),
         };
-        format!("{eroded}{base}")
+        let poisoned = if def.class == ObjectClass::Weapon && o.poisoned && self.is_poisonable(id) { "poisoned " } else { "" };
+        format!("{eroded}{poisoned}{base}")
     }
 
     /// `doname()`: full description for inventory and messages.

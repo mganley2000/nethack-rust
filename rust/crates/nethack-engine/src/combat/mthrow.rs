@@ -103,7 +103,7 @@ impl Game {
         let fired = launcher.is_some_and(|l| l != o);
         let lspe = launcher.and_then(|l| self.obj(l)).map_or(0, |l| l.spe);
         let mut multishot = 1;
-        if x.quantity > 1 && (if od.ammo { fired } else { od.class == ObjectClass::Weapon }) && !m.confused {
+        if x.quantity > 1 && (if od.is_ammo() { fired } else { od.class == ObjectClass::Weapon }) && !m.confused {
             if d.has(MonFlag::Prince) {
                 multishot += 2;
             } else if d.has(MonFlag::Lord) {
@@ -121,7 +121,7 @@ impl Game {
             }
             multishot = self.rng().rnd(multishot);
             multishot += match d.id.as_str() {
-                "CAVE_DWELLER" if (od.ammo && od.skill.as_deref() == Some("P_SLING")) || od.skill.as_deref() == Some("P_SPEAR") => 1,
+                "CAVE_DWELLER" if (od.is_ammo() && od.skill.as_deref() == Some("P_SLING")) || od.skill.as_deref() == Some("P_SPEAR") => 1,
                 "MONK" if od.skill.as_deref() == Some("P_SHURIKEN") => 1,
                 "RANGER" if od.skill.as_deref() != Some("P_DAGGER") => 1,
                 "ROGUE" if od.skill.as_deref() == Some("P_DAGGER") => 1,
@@ -170,7 +170,7 @@ impl Game {
         let slips = self.obj(single).is_some_and(|x| x.buc == Buc::Cursed) && self.rng().rn2(7) == 0;
         if slips {
             if self.can_see_monster(id) {
-                if self.otyp(single).is_some_and(|k| self.cat.object(k).ammo) {
+                if self.otyp(single).is_some_and(|k| self.cat.object(k).is_ammo()) {
                     self.msg(format!("{} misfires!", capitalize(&self.mon_nam(id))));
                 } else {
                     self.msg(format!("The {} slips as {} throws it!", self.xname(single), self.mon_nam(id)));
@@ -309,7 +309,13 @@ impl Game {
         }
         hitv += 8 + self.obj(o).map_or(0, |x| x.spe);
         let dam = self.half_physical(dam.max(1));
-        self.thitu(hitv, dam, &name, &killer)
+        let hit = self.thitu(hitv, dam, &name, &killer);
+        if hit && !self.is_over() && self.is_poisoned(o) {
+            let what = self.xname(o);
+            let plain = what.strip_prefix("poisoned ").unwrap_or(&what).to_string();
+            self.poisoned(&what, nethack_content::Attribute::Str, &plain, 10, true);
+        }
+        hit
     }
 
     /// `ohitmon()`: a missile meets a monster in its path.
@@ -331,9 +337,23 @@ impl Game {
             return;
         }
         let kind = self.mon(victim).map(|m| m.kind).expect("victim");
-        let dam = self.weapon_damage(o, kind).max(1);
+        let mut dam = self.weapon_damage(o, kind).max(1);
         if seen {
             self.msg(format!("The {name} hits {}!", self.mon_nam(victim)));
+        }
+        if self.is_poisoned(o) {
+            if self.cat.monster(kind).resists(nethack_content::Resist::Poison) {
+                if seen {
+                    self.msg(format!("The poison doesn't seem to affect {}.", self.mon_nam(victim)));
+                }
+            } else if self.rng().rn2(30) != 0 {
+                dam += self.rng().rnd(6);
+            } else {
+                if seen {
+                    self.msg("The poison was deadly...");
+                }
+                dam = self.mon(victim).map_or(dam, |m| m.hp.max(dam));
+            }
         }
         self.damage_monster(victim, dam, Killer::Monster(thrower));
         if self.obj(o).is_some() {

@@ -32,6 +32,7 @@ enum Defense {
     Heal(ObjectId),
     WandCreateMonster(ObjectId),
     ScrollCreateMonster(ObjectId),
+    UndeadTurning(ObjectId),
 }
 
 /// What `find_offensive()` settled on.
@@ -39,6 +40,7 @@ enum Defense {
 enum Offense {
     Ray(ObjectId, RayKind),
     Horn(ObjectId, RayKind),
+    UndeadTurning(ObjectId),
     Striking(ObjectId),
     WandTeleport(ObjectId),
     Potion(ObjectId),
@@ -238,6 +240,17 @@ impl Game {
                 return Some(h);
             }
         }
+        // Monsters aren't given wands of undead turning, but one that
+        // picked one up turns it on a hero wielding a cockatrice corpse.
+        let petrifier = self.w.hero.equipment.weapon.is_some_and(|w| {
+            self.is_kind(w, "CORPSE") && self.obj(w).and_then(|o| o.corpse_of).is_some_and(|c| matches!(self.cat.monster(c).id.as_str(), "COCKATRICE" | "CHICKATRICE"))
+        });
+        let turns_to_stone = d.class == MonsterClass::Golem && d.id != "STONE_GOLEM";
+        if !m.peaceful && !d.has(MonFlag::NoHands) && petrifier && !turns_to_stone && !d.resists(Resist::Stone) && self.m_lined_up(id).is_some() {
+            if let Some(w) = m.inventory.iter().copied().find(|o| self.is_kind(*o, "WAN_UNDEAD_TURNING") && self.obj(*o).is_some_and(|x| x.spe > 0)) {
+                return Some(Defense::UndeadTurning(w));
+            }
+        }
         if !tryescape {
             let fraction = match self.w.hero.xlevel {
                 l if l < 10 => 5,
@@ -354,7 +367,8 @@ impl Game {
             | Defense::ScrollTeleport(o)
             | Defense::Heal(o)
             | Defense::WandCreateMonster(o)
-            | Defense::ScrollCreateMonster(o) => Some(o),
+            | Defense::ScrollCreateMonster(o)
+            | Defense::UndeadTurning(o) => Some(o),
             _ => None,
         };
         if !self.muse_precheck(id, item) {
@@ -569,8 +583,42 @@ impl Game {
                 }
                 self.use_up(o);
             }
+            Defense::UndeadTurning(o) => {
+                let Some(dir) = self.m_lined_up(id) else { return false };
+                self.mzapwand(id, o, false);
+                let range = self.rng().rn1(8, 6);
+                self.monster_beam(id, o, dir, range, vismon);
+            }
         }
         true
+    }
+
+    /// `m_use_undead_turning()`: worth a charge if the hero carries a
+    /// corpse, or one lies in line between the monster and three squares
+    /// past the hero.
+    fn undead_turning_worthwhile(&self, id: MonsterId) -> bool {
+        if self.w.hero.inventory.iter().any(|o| self.is_kind(*o, "CORPSE")) {
+            return true;
+        }
+        let Some(m) = self.mon(id) else { return false };
+        let target = self.where_hero_is(id);
+        let (sx, sy) = ((target.x - m.pos.x).signum(), (target.y - m.pos.y).signum());
+        let a = Pos::new(self.w.hero.pos.x + sx * 3, self.w.hero.pos.y + sy * 3);
+        let (tx, ty) = (a.x - m.pos.x, a.y - m.pos.y);
+        if (tx == 0 && ty == 0) || !(tx == 0 || ty == 0 || tx.abs() == ty.abs()) || tx.abs().max(ty.abs()) >= BOLT_LIM {
+            return false;
+        }
+        let mut p = m.pos;
+        while p != a {
+            p = p.offset(tx.signum(), ty.signum());
+            if !p.is_ok() || !self.lvl().terrain(p).is_clear() {
+                return false;
+            }
+            if self.lvl().objects_at(p).iter().any(|o| self.is_kind(*o, "CORPSE")) {
+                return true;
+            }
+        }
+        false
     }
 
     /// `m_tele()`.
@@ -641,7 +689,8 @@ impl Game {
                 }
             }
             match k.as_str() {
-                "WAN_STRIKING" if charged && !self.m_seenres(id, seen::MAGR) => consider(8, Offense::Striking(o), &mut best),
+                "WAN_UNDEAD_TURNING" if charged && self.undead_turning_worthwhile(id) => consider(8, Offense::UndeadTurning(o), &mut best),
+                "WAN_STRIKING" if charged && !self.m_seenres(id, seen::MAGR) => consider(9, Offense::Striking(o), &mut best),
                 "WAN_TELEPORTATION"
                     if charged && !self.hero_has(Property::TeleportControl) && !self.teleport_blocked() && {
                         let on_scary = self.hero_on_elbereth();
@@ -649,23 +698,23 @@ impl Game {
                         on_scary || stairs
                     } =>
                 {
-                    consider(9, Offense::WandTeleport(o), &mut best)
+                    consider(10, Offense::WandTeleport(o), &mut best)
                 }
-                "POT_PARALYSIS" if !helpless => consider(10, Offense::Potion(o), &mut best),
-                "POT_BLINDNESS" if d.attack(AttackType::Gaze).is_none() => consider(11, Offense::Potion(o), &mut best),
-                "POT_CONFUSION" => consider(12, Offense::Potion(o), &mut best),
-                "POT_SLEEPING" if !self.m_seenres(id, seen::SLEEP) => consider(13, Offense::Potion(o), &mut best),
-                "POT_ACID" if !self.m_seenres(id, seen::ACID) => consider(14, Offense::Potion(o), &mut best),
+                "POT_PARALYSIS" if !helpless => consider(11, Offense::Potion(o), &mut best),
+                "POT_BLINDNESS" if d.attack(AttackType::Gaze).is_none() => consider(12, Offense::Potion(o), &mut best),
+                "POT_CONFUSION" => consider(13, Offense::Potion(o), &mut best),
+                "POT_SLEEPING" if !self.m_seenres(id, seen::SLEEP) => consider(14, Offense::Potion(o), &mut best),
+                "POT_ACID" if !self.m_seenres(id, seen::ACID) => consider(15, Offense::Potion(o), &mut best),
                 "SCR_EARTH"
                     if (hard_helmet || m.confused || d.has(MonFlag::Amorphous) || d.has(MonFlag::WallWalk) || d.has(MonFlag::Unsolid) || self.rng().rn2(10) == 0)
                         && m.pos.dist2(target) <= 2
                         && m.blinded == 0
                         && !d.has(MonFlag::NoEyes) =>
                 {
-                    consider(15, Offense::ScrollEarth(o), &mut best)
+                    consider(16, Offense::ScrollEarth(o), &mut best)
                 }
                 "EXPENSIVE_CAMERA" if !self.blind() && m.pos.dist2(target) <= 2 && charged && self.rng().rn2(6) == 0 => {
-                    consider(16, Offense::Camera(o), &mut best)
+                    consider(17, Offense::Camera(o), &mut best)
                 }
                 _ => {}
             }
@@ -676,7 +725,7 @@ impl Game {
     /// `use_offensive()`. Returns true if the monster used its move.
     fn use_offensive(&mut self, id: MonsterId, what: Offense) -> bool {
         let item = match what {
-            Offense::Ray(o, _) | Offense::Horn(o, _) | Offense::Striking(o) | Offense::WandTeleport(o) | Offense::ScrollEarth(o) | Offense::Camera(o) => o,
+            Offense::Ray(o, _) | Offense::Horn(o, _) | Offense::UndeadTurning(o) | Offense::Striking(o) | Offense::WandTeleport(o) | Offense::ScrollEarth(o) | Offense::Camera(o) => o,
             Offense::Potion(o) => o,
         };
         if !matches!(what, Offense::Potion(_)) && !self.muse_precheck(id, Some(item)) {
@@ -711,7 +760,7 @@ impl Game {
                 let ray = if kind == RayKind::Fire { "blast of fire" } else { "blast of frost" };
                 self.monster_buzz(id, kind, dir, dice, ray);
             }
-            Offense::Striking(o) | Offense::WandTeleport(o) => {
+            Offense::UndeadTurning(o) | Offense::Striking(o) | Offense::WandTeleport(o) => {
                 self.mzapwand(id, o, false);
                 let range = self.rng().rn1(8, 6);
                 self.monster_beam(id, o, dir, range, oseen);
@@ -797,9 +846,11 @@ impl Game {
         }
     }
 
-    /// `mbhit()` with `mbhitm()`: striking or teleportation from a monster.
+    /// `mbhit()` with `mbhitm()`: striking, teleportation, or undead
+    /// turning from a monster.
     fn monster_beam(&mut self, id: MonsterId, wand: ObjectId, dir: Dir, range: i32, oseen: bool) {
         let striking = self.is_kind(wand, "WAN_STRIKING");
+        let undead = self.is_kind(wand, "WAN_UNDEAD_TURNING");
         let Some(mut p) = self.mon(id).map(|m| m.pos) else { return };
         let mut range = range;
         while range > 0 {
@@ -809,7 +860,30 @@ impl Game {
                 break;
             }
             p = next;
-            if p == self.w.hero.pos {
+            if p == self.w.hero.pos && undead {
+                self.unturn_you(false);
+                if oseen {
+                    self.learn_type(wand);
+                }
+                range -= 3;
+            } else if let Some(victim) = self.monster_at(p).filter(|_| undead) {
+                let mut wake = self.unturn_dead(Some(victim), false) > 0;
+                if self.mon(victim).is_some_and(|v| self.cat.monster(v.kind).has(MonFlag::Undead)) {
+                    wake = true;
+                    let mut dmg = self.rng().rnd(8);
+                    if self.monster_resists(victim, 12) {
+                        dmg = (dmg + 1) / 2;
+                    }
+                    self.damage_monster(victim, dmg, Killer::Monster(id));
+                }
+                if wake {
+                    self.wake_monster(victim);
+                    if oseen {
+                        self.learn_type(wand);
+                    }
+                }
+                range -= 3;
+            } else if p == self.w.hero.pos {
                 if striking {
                     if self.hero_has(Property::Antimagic) {
                         self.monsters_see_resist(seen::MAGR, true);
@@ -857,6 +931,12 @@ impl Game {
                     self.teleport_monster(victim);
                 }
                 range -= 3;
+            }
+            if undead && self.revive_corpses_at(p) {
+                if oseen {
+                    self.learn_type(wand);
+                }
+                range -= 1;
             }
             match self.lvl().terrain(p) {
                 Terrain::Door(DoorState::Closed | DoorState::Locked) => {

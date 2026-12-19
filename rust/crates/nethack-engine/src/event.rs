@@ -29,6 +29,20 @@ pub enum RayKind {
     Disintegration,
 }
 
+/// What an explosion is made of (`explode()`'s damage type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Blast {
+    Magic,
+    Fire,
+    Cold,
+    Disintegration,
+    Lightning,
+    Poison,
+    Acid,
+    /// A gas spore's.
+    Physical,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum GameEvent {
     Message(String),
@@ -39,6 +53,8 @@ pub enum GameEvent {
     /// A thrown, fired, or kicked object in flight.
     Projectile { from: Pos, to: Pos, object: String },
     Ray { kind: RayKind, path: Vec<Pos> },
+    /// A seen explosion filling the 3x3 squares around `center`.
+    Explosion { center: Pos, blast: Blast },
     TerrainChanged { pos: Pos, terrain: Terrain },
     LevelChanged { from: LevelKey, to: LevelKey },
     Sound(String),

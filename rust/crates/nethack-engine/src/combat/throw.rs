@@ -51,7 +51,7 @@ impl Game {
     fn launched(&self, ammo: ObjectId) -> bool {
         let (Some(a), Some(l)) = (self.otyp(ammo), self.w.hero.equipment.weapon.and_then(|w| self.otyp(w))) else { return false };
         let (a, l) = (self.cat.object(a), self.cat.object(l));
-        a.ammo && !l.ammo && a.skill.is_some() && a.skill == l.skill
+        a.is_ammo() && !l.ammo && a.skill.is_some() && a.skill == l.skill
     }
 
     fn is_missile(&self, id: ObjectId) -> bool {
@@ -69,7 +69,7 @@ impl Game {
         let mut shots = 1;
         let def = self.cat.object(self.otyp(id).expect("thrown object")).clone();
         let dazed = self.hero_has(Property::Confusion) || self.hero_has(Property::Stunned);
-        if qty > 1 && (if def.ammo { launched } else { def.class == ObjectClass::Weapon }) && !dazed {
+        if qty > 1 && (if def.is_ammo() { launched } else { def.class == ObjectClass::Weapon }) && !dazed {
             shots = self.multishot(&def, launched).min(qty);
         }
         for _ in 0..shots {
@@ -109,7 +109,7 @@ impl Game {
             multishot += 1;
         }
         multishot += match role.name.as_str() {
-            "Caveman" if (def.ammo && skill == "P_SLING") || skill == "P_SPEAR" => 1,
+            "Caveman" if (def.is_ammo() && skill == "P_SLING") || skill == "P_SPEAR" => 1,
             "Monk" if skill == "P_SHURIKEN" => 1,
             "Ranger" if skill != "P_DAGGER" => 1,
             "Rogue" if skill == "P_DAGGER" => 1,
@@ -120,7 +120,7 @@ impl Game {
             multishot += match race.as_str() {
                 "elf" if def.id == "ELVEN_ARROW" && wielding(self, "ELVEN_BOW") => 1,
                 "orc" if def.id == "ORCISH_ARROW" && wielding(self, "ORCISH_BOW") => 1,
-                "gnome" if def.ammo && skill == "P_CROSSBOW" => 1,
+                "gnome" if def.is_ammo() && skill == "P_CROSSBOW" => 1,
                 _ => 0,
             };
             let quest_launcher = launcher.and_then(|w| self.obj(w)).and_then(|o| o.artifact).is_some_and(|a| self.cat.artifact(a).id == role.quest_artifact);
@@ -129,7 +129,7 @@ impl Game {
             }
         }
         let strength = self.str_score();
-        if multishot > 1 && def.ammo && skill == "P_CROSSBOW" && launched && strength < if race == "gnome" { 16 } else { 18 } {
+        if multishot > 1 && def.is_ammo() && skill == "P_CROSSBOW" && launched && strength < if race == "gnome" { 16 } else { 18 } {
             multishot = self.rng().rnd(multishot);
         }
         self.rng().rnd(multishot)
@@ -142,7 +142,7 @@ impl Game {
             return 20;
         }
         let mut range = self.str_score() / 2 - self.obj_weight(obj) / 40;
-        if def.ammo {
+        if def.is_ammo() {
             if launched {
                 if self.w.hero.equipment.weapon.is_some_and(|w| self.is_kind(w, "CROSSBOW")) {
                     range = BOLT_LIM;
@@ -215,7 +215,7 @@ impl Game {
         }
         let o = self.obj(obj).cloned().expect("thrown");
         let launcher = self.w.hero.equipment.weapon;
-        if def.ammo {
+        if def.is_ammo() {
             if launched {
                 if let Some(l) = launcher.and_then(|w| self.obj(w)) {
                     tmp += l.spe + self.cat.object(l.kind).oc1;
@@ -254,9 +254,9 @@ impl Game {
             self.msg(format!("The {what} misses {name}."));
             return true;
         }
-        let mut dmg = if def.ammo && !launched { self.rng().rnd(2) } else { self.weapon_damage(obj, m.kind) };
+        let mut dmg = if def.is_ammo() && !launched { self.rng().rnd(2) } else { self.weapon_damage(obj, m.kind) };
         let wep = if launched { launcher } else { Some(obj) };
-        if dmg > 1 && !(def.ammo && !launched) {
+        if dmg > 1 && !(def.is_ammo() && !launched) {
             if let Some(skill) = self.weapon_skill(wep) {
                 dmg += self.weapon_dam_bonus(wep);
                 self.use_skill(&skill, 1);
@@ -265,9 +265,14 @@ impl Game {
         if !launched || launcher.is_some_and(|w| self.is_kind(w, "SLING")) {
             dmg += self.damage_bonus_from_str();
         }
+        let poison = self.is_poisoned(obj).then(|| self.hero_weapon_poison(obj, id, &mut dmg));
         self.msg(format!("The {what} hits {name}{}", if dmg > 6 { "!" } else { "." }));
-        self.damage_monster(id, dmg.max(1), Killer::Hero);
-        if def.ammo || self.is_kind(obj, "DART") || self.is_kind(obj, "SHURIKEN") {
+        let dead = self.damage_monster(id, dmg.max(1), Killer::Hero);
+        if let Some(p) = poison {
+            let p = if dead { super::poison::WeaponPoison { wore_off: p.wore_off, ..Default::default() } } else { p };
+            self.weapon_poison_messages(p, obj, id);
+        }
+        if def.ammo && def.skill.as_deref() != Some("P_BOOMERANG") && !def.magic {
             let chance = 3 + o.eroded as i32 - o.spe;
             let mut broken = if chance > 1 { self.rng().rn2(chance) != 0 } else { self.rng().rn2(4) == 0 };
             if o.buc == Buc::Blessed && self.w.rng.rnl(4, self.luck()) == 0 {

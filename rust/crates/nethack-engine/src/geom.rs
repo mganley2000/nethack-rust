@@ -168,6 +168,39 @@ impl<T> std::ops::IndexMut<Pos> for Grid<T> {
     }
 }
 
+/// `walk_path()` in `src/dothrow.c`: step from `a` toward `b`, stopping
+/// before the first square `ok` rejects. Returns where the walk ended.
+pub fn walk_path(a: Pos, b: Pos, mut ok: impl FnMut(Pos) -> bool) -> Pos {
+    let (mut dx, mut dy) = (b.x - a.x, b.y - a.y);
+    let (xc, yc) = (if dx < 0 { -1 } else { 1 }, if dy < 0 { -1 } else { 1 });
+    dx = dx.abs();
+    dy = dy.abs();
+    let (mut x, mut y) = (a.x, a.y);
+    let mut err = 0;
+    let (long, short) = if dx < dy { (dy, dx) } else { (dx, dy) };
+    for _ in 0..long {
+        let prev = Pos::new(x, y);
+        if dx < dy {
+            y += yc;
+        } else {
+            x += xc;
+        }
+        err += short << 1;
+        if err > long {
+            if dx < dy {
+                x += xc;
+            } else {
+                y += yc;
+            }
+            err -= long << 1;
+        }
+        if !ok(Pos::new(x, y)) {
+            return prev;
+        }
+    }
+    b
+}
+
 /// Points on the line from `a` to `b`, excluding `a`, including `b`
 /// (Bresenham, as `clear_path` in `src/vision.c` walks it).
 pub fn line(a: Pos, b: Pos) -> Vec<Pos> {

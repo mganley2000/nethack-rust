@@ -174,7 +174,7 @@ impl Game {
         for &id in &self.w.hero.inventory {
             let Some(o) = self.obj(id) else { continue };
             let def = self.cat.object(o.kind);
-            if def.ammo {
+            if def.is_ammo() {
                 continue;
             }
             if let Some(s) = self.weapon_skill(Some(id)) {

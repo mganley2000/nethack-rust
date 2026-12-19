@@ -5,7 +5,8 @@ use nethack_content::{Attribute, Property, ZapStyle};
 use super::zap::{effect_name, Source};
 use crate::command::{MenuOption, Prompt, PromptKind};
 use crate::game::{Act, Game};
-use crate::geom::Aim;
+use crate::geom::{Aim, Pos};
+use crate::world::Terrain;
 
 impl Game {
     /// `docast()`.
@@ -52,7 +53,9 @@ impl Game {
             self.msg("You are too hungry to cast!");
             return Act::Free;
         }
-        let directional = matches!(def.zap_style(), Some(ZapStyle::Immediate | ZapStyle::Ray));
+        let thrown = matches!(def.id.as_str(), "SPE_FIREBALL" | "SPE_CONE_OF_COLD")
+            && def.skill.as_ref().is_some_and(|s| self.w.hero.skills.level(s) >= crate::skills::SKILLED);
+        let directional = matches!(def.zap_style(), Some(ZapStyle::Immediate | ZapStyle::Ray)) && !thrown;
         if directional && aim.is_none() {
             return Act::Ask(Prompt { text: "In what direction?".into(), kind: PromptKind::Direction { vertical: true } });
         }
@@ -75,7 +78,9 @@ impl Game {
         if let Some(school) = def.skill.clone() {
             self.use_skill(&school, level);
         }
-        if directional {
+        if thrown {
+            self.throw_spell(def.id == "SPE_CONE_OF_COLD");
+        } else if directional {
             self.beam(&effect, aim.unwrap_or(Aim::Myself), Source::Spell);
         } else {
             self.spell_without_direction(&effect);
@@ -112,6 +117,76 @@ impl Game {
         h.spell_prot_interval = if h.skills.level(&school) == crate::skills::EXPERT { 20 } else { 10 };
         if h.spell_prot_time == 0 {
             h.spell_prot_time = h.spell_prot_interval;
+        }
+    }
+
+    /// `spell_damage_bonus()`: Intelligence and level adjust spell damage.
+    pub(crate) fn spell_damage_bonus(&self, dmg: i32) -> i32 {
+        let int = self.w.hero.attr(Attribute::Int);
+        let lvl = self.w.hero.xlevel;
+        if int <= 9 {
+            if dmg > 1 {
+                if dmg <= 3 { 1 } else { dmg - 3 }
+            } else {
+                dmg
+            }
+        } else if int <= 13 || lvl < 5 {
+            dmg
+        } else if int <= 18 {
+            dmg + 1
+        } else if int <= 24 || lvl < 14 {
+            dmg + 2
+        } else {
+            dmg + 3
+        }
+    }
+
+    /// `throwspell()`: a fireball or cone of cold cast at Skilled asks
+    /// where to land.
+    fn throw_spell(&mut self, cold: bool) {
+        if self.lvl().special.as_deref() == Some("water") {
+            self.msg("You had better wait for the sun to come out.");
+            return;
+        }
+        self.msg("Where do you want to cast the spell?");
+        let prompt = Prompt { text: "Pick the desired position.".into(), kind: PromptKind::Position { start: self.w.hero.pos } };
+        self.ask(prompt, crate::asks::PendingEffect::ThrowSpell { cold });
+    }
+
+    /// The rest of `throwspell()` and the explosions of `spelleffects()`:
+    /// 2 to 9 blasts at the spot, each but the first nudged a square
+    /// around it.
+    pub(crate) fn throw_spell_at(&mut self, at: Pos, cold: bool) {
+        let hero = self.w.hero.pos;
+        let stwall = |t: Terrain| matches!(t, Terrain::Stone | Terrain::Wall(_) | Terrain::DrawbridgeWall);
+        if at.dist(hero) > 10 {
+            self.msg("The spell dissipates over the distance!");
+            return;
+        }
+        let spotted = self.monster_at(at).is_some_and(|m| self.can_see_monster(m));
+        if (at != hero && !self.can_see(at) && !spotted) || stwall(self.lvl().terrain(at)) {
+            self.msg("Your mind fails to lock onto that location!");
+            return;
+        }
+        let zap_pos = |g: &Game, p: Pos| p.is_ok() && !matches!(g.lvl().terrain(p), Terrain::Stone | Terrain::Wall(_) | Terrain::Tree | Terrain::SecretDoor | Terrain::SecretCorridor | Terrain::DrawbridgeWall);
+        let center = crate::geom::walk_path(hero, at, |p| zap_pos(self, p));
+        let (blast, what) = if cold { (crate::event::Blast::Cold, "ball of cold") } else { (crate::event::Blast::Fire, "fireball") };
+        let n = self.rng().rnd(8) + 1;
+        let mut spot = center;
+        for _ in 0..n {
+            if spot == self.w.hero.pos {
+                self.beam(if cold { "COLD" } else { "FIRE" }, Aim::Myself, Source::Spell);
+            } else {
+                let dam = self.spell_damage_bonus(self.w.hero.xlevel / 2 + 1);
+                self.explode(spot, blast, dam, what, crate::explode::ExplSource::Spell, crate::combat::Killer::Hero);
+            }
+            if self.is_over() {
+                return;
+            }
+            spot = center.offset(self.rng().rnd(3) - 2, self.rng().rnd(3) - 2);
+            if !spot.is_ok() || !self.can_see(spot) || stwall(self.lvl().terrain(spot)) {
+                spot = center;
+            }
         }
     }
 

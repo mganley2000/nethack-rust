@@ -2,6 +2,7 @@
 //! against the events and view they produce.
 
 mod catalog_ids;
+mod combat_gaps;
 mod dungeon;
 mod endgame;
 mod items_combat;

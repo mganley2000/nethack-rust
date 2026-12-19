@@ -114,6 +114,9 @@ impl Game {
                 } else {
                     self.bless_or_curse(id, 10);
                 }
+                if def.is_poisonable() && self.rng().rn2(100) == 0 {
+                    self.obj_mut(id).expect("obj").poisoned = true;
+                }
             }
             ObjectClass::Armor => {
                 if self.rng().rn2(10) != 0 && CURSED_ARMOR.contains(&def.id.as_str()) {

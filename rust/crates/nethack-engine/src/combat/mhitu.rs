@@ -50,6 +50,10 @@ impl Game {
                     self.castmu(id, a, true, true);
                     continue;
                 }
+                AttackType::Explode => {
+                    self.monster_explodes_at_hero(id, a);
+                    continue;
+                }
                 AttackType::Weapon => {
                     let mm = self.mon(id).cloned().expect("attacker");
                     if mm.weapon_check == crate::monitems::WeaponCheck::NeedWeapon || mm.wielded.is_none() {
@@ -227,17 +231,17 @@ impl Game {
             }
             DamageType::DrainStr => {
                 if self.rng().rn2(8) == 0 {
-                    self.poison_hero(name, Attribute::Str);
+                    self.poison_hero(id, a, Attribute::Str);
                 }
             }
             DamageType::DrainDex => {
                 if self.rng().rn2(8) == 0 {
-                    self.poison_hero(name, Attribute::Dex);
+                    self.poison_hero(id, a, Attribute::Dex);
                 }
             }
             DamageType::DrainCon => {
                 if self.rng().rn2(8) == 0 {
-                    self.poison_hero(name, Attribute::Con);
+                    self.poison_hero(id, a, Attribute::Con);
                 }
             }
             DamageType::Stone => {
@@ -330,26 +334,24 @@ impl Game {
         format!("{whose} {}", self.xname(w))
     }
 
-    /// `poisoned()`: lose a point of an attribute, or take extra damage.
-    fn poison_hero(&mut self, source: &str, attr: Attribute) {
-        self.msg(format!("{source}'s attack was poisoned!"));
-        if self.hero_has(Property::PoisonRes) {
-            self.msg("The poison doesn't seem to affect you.");
-            return;
-        }
-        if self.rng().rn2(30) == 0 {
-            let lost = self.rng().d(6, 6);
-            self.hurt_hero(lost, "poison");
-        } else if self.w.hero.attr(attr) > 3 {
-            *self.w.hero.attr_mut(attr) -= 1;
-            let what = match attr {
-                Attribute::Str => "weaker",
-                Attribute::Dex => "clumsy",
-                Attribute::Con => "very sick",
-                _ => "worse",
-            };
-            self.msg(format!("You feel {what}!"));
-        }
+    /// `AD_DRST` and kin: `poisoned()` by the attack (`mpoisons_subj()`).
+    fn poison_hero(&mut self, id: MonsterId, a: &Attack, attr: Attribute) {
+        let subj = match a.at {
+            AttackType::Weapon => {
+                if self.mon(id).and_then(|m| m.wielded).is_some_and(|w| self.is_poisoned(w)) {
+                    "weapon"
+                } else {
+                    "attack"
+                }
+            }
+            AttackType::Touch => "contact",
+            AttackType::Gaze => "gaze",
+            AttackType::Bite => "bite",
+            _ => "sting",
+        };
+        let reason = format!("{}'s {subj}", capitalize(&self.mon_nam(id)));
+        let species = self.species_name(id);
+        self.poisoned(&reason, attr, &species, 30, false);
     }
 
     /// `losexp()`: at level 1 a `drainer` kills; without one, experience

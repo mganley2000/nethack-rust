@@ -42,6 +42,11 @@ pub enum PendingEffect {
     Music { instr: ObjectId, step: crate::items::music::MusicStep },
     /// "Attach the candles to the Candelabrum?"
     AttachCandles { candle: ObjectId },
+    /// Where a blessed scroll of fire explodes.
+    FireScroll { dam: i32 },
+    /// Where a fireball or cone of cold cast at Skilled lands
+    /// (`throwspell()`).
+    ThrowSpell { cold: bool },
 }
 
 fn text_prompt(text: &str) -> Prompt {
@@ -237,6 +242,17 @@ impl Game {
                     }
                 }
                 _ => self.msg("Never mind."),
+            },
+            PendingEffect::FireScroll { dam } => match answer {
+                Some(Choice::Pos(p)) if self.can_center_cloud(p) => self.scroll_fire_at(p, dam),
+                _ => {
+                    let hero = self.w.hero.pos;
+                    self.scroll_fire_at(hero, dam);
+                }
+            },
+            PendingEffect::ThrowSpell { cold } => match answer {
+                Some(Choice::Pos(p)) => self.throw_spell_at(p, cold),
+                _ => {}
             },
         }
     }
