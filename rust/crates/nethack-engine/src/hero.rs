@@ -249,6 +249,8 @@ pub struct Hero {
     /// Artifacts received from sacrificing (`u.ugifts`).
     #[serde(default)]
     pub artifact_gifts: u32,
+    #[serde(default)]
+    pub skills: crate::skills::Skills,
 }
 
 impl Hero {

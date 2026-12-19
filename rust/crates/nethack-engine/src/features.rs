@@ -476,16 +476,27 @@ impl Game {
         let Some(&art) = self.rng().choose(&candidates) else { return false };
         let Some(base) = self.cat.object_id(&self.cat.artifact(art).base) else { return false };
         let o = self.make_object(base, false);
+        let weapon = self.weapon_skill(Some(o));
         if let Some(x) = self.obj_mut(o) {
             x.artifact = Some(art);
             x.buc = Buc::Uncursed;
             x.erode_proof = true;
+            if weapon.is_some() {
+                x.buc = Buc::Blessed;
+                x.eroded = 0;
+                x.buc_known = true;
+                x.spe = x.spe.max(1);
+            }
         }
         let pos = self.w.hero.pos;
         self.place_here(o, pos);
         self.msg("An object appears at your feet!");
         self.w.hero.artifact_gifts += 1;
         self.w.hero.prayer_timeout = self.w.rng.rnz(300, self.w.hero.xlevel);
+        if let Some(skill) = weapon {
+            self.w.hero.skills.unrestrict(&skill);
+        }
+        self.add_skill_slots(1);
         true
     }
 

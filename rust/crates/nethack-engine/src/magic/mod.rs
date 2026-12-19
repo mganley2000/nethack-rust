@@ -57,8 +57,8 @@ impl Game {
 
         let level = book.spell_level().max(1);
         let mut chance = 11 * self.w.hero.attr(role.spell_stat) / 2;
-        // Skills are not tracked yet; every school counts as Basic.
-        let skill = 1;
+        let school = book.skill.as_deref().unwrap_or("");
+        let skill = self.w.hero.skills.level(school).max(crate::skills::UNSKILLED) as i32 - 1;
         let difficulty = (level - 1) * 4 - (skill * 6 + self.w.hero.xlevel / 3 + 1);
         if difficulty > 0 {
             chance -= isqrt(900 * difficulty + 2000);

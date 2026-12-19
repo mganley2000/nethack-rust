@@ -191,6 +191,14 @@ impl Game {
                     self.lose_level(Some("life drainage"));
                 }
             }
+            DamageType::DrainInt => {
+                if let Some(h) = self.w.hero.equipment.helm.filter(|_| self.rng().rn2(8) != 0) {
+                    self.msg(format!("Your {} blocks the attack to your head.", self.xname(h)));
+                    return;
+                }
+                self.eat_hero_brain(id, dmg);
+                return;
+            }
             _ => {}
         }
         if self.hero_has(Property::HalfPhdam) && a.ad == DamageType::Phys {
@@ -199,6 +207,38 @@ impl Game {
         self.event(GameEvent::Attack { attacker: Actor::Monster(id), defender: Actor::Hero, hit: true, damage: dmg });
         let killer = self.killer_name(id);
         self.hurt_hero(dmg, &killer);
+    }
+
+    /// A mind flayer's tentacles (`mhitm_ad_drin()` and `eat_brains()`).
+    fn eat_hero_brain(&mut self, id: MonsterId, dmg: i32) {
+        let dmg = if self.hero_has(Property::HalfPhdam) { (dmg + 1) / 2 } else { dmg };
+        self.event(GameEvent::Attack { attacker: Actor::Monster(id), defender: Actor::Hero, hit: true, damage: dmg });
+        let killer = self.killer_name(id);
+        self.hurt_hero(dmg, &killer);
+        if self.is_over() {
+            return;
+        }
+        self.msg("Your brain is eaten!");
+        if self.w.hero.attr(Attribute::Int) <= 3 {
+            self.msg("Your last thought fades away.");
+            self.hero_dies("killed by brainlessness", crate::command::EndKind::Died);
+            return;
+        }
+        let loss = self.rng().rnd(2);
+        let int = self.w.hero.attr_mut(Attribute::Int);
+        *int = (*int - loss).max(3);
+        self.msg("You feel stupid!");
+        if self.rng().rn2(5) == 0 && !self.w.hero.spells.is_empty() {
+            let total = self.w.hero.spells.len();
+            let n = self.rng().rn2(total as i32 + 1) as usize;
+            for s in self.w.hero.spells.iter_mut().skip(total - n) {
+                s.retention = 0;
+            }
+        }
+        if self.rng().rn2(5) == 0 {
+            let n = self.rng().rnd(2);
+            self.drain_skills(n);
+        }
     }
 
     fn hero_species(&self) -> nethack_content::MonsterKind {
@@ -261,5 +301,6 @@ impl Game {
         h.hpmax = (h.hpmax - hp_loss).max(1);
         h.hp = h.hp.min(h.hpmax);
         self.msg(format!("Goodbye level {old}."));
+        self.lose_skill_slots(1);
     }
 }

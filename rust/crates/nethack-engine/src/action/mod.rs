@@ -52,6 +52,7 @@ impl Game {
             Pay => self.pay(),
             Sit => self.sit(),
             Engrave(text) => self.engrave(text),
+            Enhance(pick) => self.enhance(pick),
             Choose(_) | Cancel => Act::Free,
         }
     }

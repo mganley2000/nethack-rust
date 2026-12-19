@@ -229,6 +229,7 @@ impl Game {
         let hero = Hero {
             pantheon,
             artifact_gifts: 0,
+            skills: Default::default(),
             name: cfg.name.clone(),
             role: role_idx,
             race: race_idx,
@@ -304,6 +305,7 @@ impl Game {
         let arrival = g.arrival_pos(start, true);
         g.w.hero.pos = arrival;
         g.starting_inventory();
+        g.init_skills();
         if cfg.pet {
             g.make_starting_pet();
         }

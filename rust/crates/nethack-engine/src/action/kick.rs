@@ -10,10 +10,6 @@ use crate::naming::capitalize;
 use crate::world::{DoorState, Terrain};
 
 impl Game {
-    fn martial(&self) -> bool {
-        matches!(self.cat.roles[self.w.hero.role].name.as_str(), "Monk" | "Samurai")
-    }
-
     /// `dokick()` toward `dir`.
     pub(crate) fn kick(&mut self, dir: Dir) -> Act {
         if self.hero_has(Property::WoundedLegs) {
@@ -32,7 +28,10 @@ impl Game {
             if self.mon(m).is_some_and(|mm| mm.peaceful && !mm.is_tame()) {
                 self.anger(m);
             }
-            let to_hit = self.hit_bonus_from_stats() + self.luck() + self.w.hero.xlevel + self.monster_ac(m) + 1;
+            let mut to_hit = self.hit_bonus_from_stats() + self.luck() + self.w.hero.xlevel + self.monster_ac(m) + 1;
+            if self.martial() {
+                to_hit += self.weapon_hit_bonus(None);
+            }
             if to_hit <= self.rng().rnd(20) {
                 self.msg(format!("Your clumsy kick misses {name}."));
                 return Act::Took;
@@ -40,8 +39,12 @@ impl Game {
             let dex = self.w.hero.attr(Attribute::Dex);
             let base = ((self.str_score() + dex + con) / 15).max(1);
             let mut dmg = self.rng().rnd(base);
+            let trains = self.martial() && dmg > 1;
             if self.martial() {
                 dmg += self.rng().rn2(dex / 2 + 1);
+            }
+            if trains {
+                self.use_skill(crate::skills::BARE_HANDED, 1);
             }
             dmg += self.damage_bonus_from_str();
             if dmg <= 0 {

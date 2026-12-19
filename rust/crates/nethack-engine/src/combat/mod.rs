@@ -196,6 +196,7 @@ impl Game {
         h.pw += pw;
         let lvl = h.xlevel;
         self.msg(format!("Welcome to experience level {lvl}."));
+        self.add_skill_slots(1);
         self.quest_calls();
     }
 

@@ -63,6 +63,9 @@ impl Game {
         }
         self.w.hero.pw -= energy;
         self.w.hero.nutrition -= self.casting_hunger(energy);
+        if let Some(school) = def.skill.clone() {
+            self.use_skill(&school, level);
+        }
         if directional {
             self.beam(&effect, aim.unwrap_or(Aim::Myself), Source::Spell);
         } else {

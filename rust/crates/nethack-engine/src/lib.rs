@@ -34,6 +34,7 @@ mod quest;
 pub mod rng;
 pub mod save;
 mod shop;
+pub mod skills;
 mod timeout;
 mod traps;
 pub mod view;

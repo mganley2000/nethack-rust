@@ -29,6 +29,23 @@ const ROLE_KITS: &[(&str, &str)] = &[
     ("Wizard", "Wizard"),
 ];
 
+/// Which `Skill_*[]` table each role uses (`skills_for_role()`).
+const ROLE_SKILLS: &[(&str, &str)] = &[
+    ("Archeologist", "A"),
+    ("Barbarian", "B"),
+    ("Caveman", "C"),
+    ("Healer", "H"),
+    ("Knight", "K"),
+    ("Monk", "Mon"),
+    ("Priest", "P"),
+    ("Rogue", "R"),
+    ("Ranger", "Ran"),
+    ("Samurai", "S"),
+    ("Tourist", "T"),
+    ("Valkyrie", "V"),
+    ("Wizard", "W"),
+];
+
 pub fn import(src: &CSources, consts: &Consts) -> Result<(Vec<RoleDef>, Vec<RaceDef>), String> {
     let role_c = cpp::strip_comments(&src.read("src/role.c").map_err(|e| e.to_string())?);
     let u_init = cpp::strip_comments(&src.read("src/u_init.c").map_err(|e| e.to_string())?);
@@ -88,6 +105,10 @@ pub fn import(src: &CSources, consts: &Consts) -> Result<(Vec<RoleDef>, Vec<Race
             special_spell: ident(&f[30]).unwrap_or("").to_string(),
             special_spell_bonus: int32(&f[31], consts).map_err(ctx)?,
             starting_inventory: kits.iter().find(|(k, _)| k == kit_name).map(|(_, v)| v.clone()).unwrap_or_default(),
+            skills: match ROLE_SKILLS.iter().find(|(r, _)| *r == name) {
+                Some((_, table)) => parse_skills(&u_init, table, &pp, consts).map_err(ctx)?,
+                None => Vec::new(),
+            },
         });
     }
 
@@ -191,6 +212,21 @@ fn parse_kits(src: &str, pp: &Preprocessor, consts: &Consts) -> Result<Vec<(Stri
         kits.push((name.to_string(), items));
     }
     Ok(kits)
+}
+
+/// `static const struct def_skill Skill_X[] = { { P_DAGGER, P_BASIC }, ... }`.
+fn parse_skills(src: &str, table: &str, pp: &Preprocessor, consts: &Consts) -> Result<Vec<(String, u8)>, String> {
+    let marker = format!("static const struct def_skill Skill_{table}[]");
+    let mut out = Vec::new();
+    for entry in initializer(src, &marker, pp)? {
+        let f = cpp::as_brace(&entry).ok_or("bad def_skill")?;
+        let Some(skill) = ident(&f[0]) else { continue };
+        if skill == "P_NONE" {
+            break;
+        }
+        out.push((skill.to_string(), int(&f[1], consts)? as u8));
+    }
+    Ok(out)
 }
 
 fn name_pair(toks: &[Tok]) -> Result<(String, Option<String>), String> {

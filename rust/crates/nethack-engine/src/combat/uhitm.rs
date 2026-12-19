@@ -8,9 +8,6 @@ use crate::game::Game;
 use crate::ids::MonsterId;
 use crate::naming::capitalize;
 
-/// Roles whose bare hands are trained (`martial_bonus()`).
-const MARTIAL: &[&str] = &["Monk", "Samurai"];
-
 impl Game {
     /// Total enchantment of worn rings of one kind (`u.uhitinc`, `u.udaminc`).
     pub(crate) fn ring_bonus(&self, kind: &str) -> i32 {
@@ -28,15 +25,24 @@ impl Game {
         if m.frozen > 0 {
             tmp += 4;
         }
-        if let Some(w) = self.w.hero.equipment.weapon {
+        let eq = &self.w.hero.equipment;
+        if self.cat.roles[self.w.hero.role].name == "Monk" && self.w.hero.polymorph.is_none() {
+            if eq.suit.is_some() {
+                tmp -= self.cat.roles[self.w.hero.role].spell_armor;
+            } else if eq.weapon.is_none() && eq.shield.is_none() {
+                tmp += self.w.hero.xlevel / 3 + 2;
+            }
+        }
+        if let Some(w) = eq.weapon {
             if let Some(o) = self.obj(w) {
                 let def = self.cat.object(o.kind);
                 if def.class == nethack_content::ObjectClass::Weapon || def.skill.is_some() {
                     tmp += o.spe + def.oc1;
                 }
             }
-        } else if MARTIAL.contains(&self.cat.roles[self.w.hero.role].name.as_str()) {
-            tmp += 2;
+        }
+        if self.weapon_form_attack() {
+            tmp += self.weapon_hit_bonus(eq.weapon);
         }
         tmp += self.ring_bonus("RIN_INCREASE_ACCURACY");
         let enc = self.encumbrance();
@@ -47,6 +53,12 @@ impl Game {
             tmp -= 3;
         }
         tmp
+    }
+
+    /// The hero attacks with a weapon or hands rather than a monster
+    /// form's claws and bites (`AT_WEAP`), so skills apply.
+    fn weapon_form_attack(&self) -> bool {
+        self.w.hero.polymorph.as_ref().is_none_or(|f| self.cat.monster(f.kind).attacks.iter().any(|a| a.at == AttackType::Weapon))
     }
 
     /// Melee attack on an adjacent monster (`attack()` / `hmon()`).
@@ -82,22 +94,34 @@ impl Game {
         let form_attack = self.w.hero.polymorph.as_ref().and_then(|f| {
             self.cat.monster(f.kind).attacks.iter().copied().find(|a| !matches!(a.at, AttackType::None | AttackType::Weapon | AttackType::Magic))
         });
-        let mut dmg = match (self.w.hero.equipment.weapon, form_attack) {
-            (Some(w), _) => self.weapon_damage(w, m.kind),
+        let weapon = self.w.hero.equipment.weapon;
+        let (mut dmg, trains) = match (weapon, form_attack) {
+            (Some(w), _) => {
+                let d = self.weapon_damage(w, m.kind);
+                (d, d > 1 && self.weapon_skill(Some(w)).is_some())
+            }
             (None, Some(a)) => {
                 let lvl = self.w.hero.polymorph.as_ref().map_or(1, |f| self.cat.monster(f.kind).level);
-                self.attack_damage(lvl, &a)
+                (self.attack_damage(lvl, &a), false)
             }
-            (None, None) => {
-                let martial = MARTIAL.contains(&self.cat.roles[self.w.hero.role].name.as_str());
-                if martial {
+            _ => {
+                let martial = self.martial();
+                let d = self.rng().rnd(if martial { 4 } else { 2 });
+                let extra = if martial {
                     let dex = self.w.hero.attr(nethack_content::Attribute::Dex);
-                    self.rng().rnd(4) + self.rng().rn2(dex / 3 + 1)
+                    self.rng().rn2(dex / 3 + 1)
                 } else {
-                    self.rng().rnd(2)
-                }
+                    0
+                };
+                (d + extra, d > 1)
             }
         };
+        if trains {
+            dmg += self.weapon_dam_bonus(weapon);
+            if let Some(skill) = self.weapon_skill(weapon) {
+                self.use_skill(&skill, 1);
+            }
+        }
         dmg = (dmg + self.damage_bonus_from_str() + self.ring_bonus("RIN_INCREASE_DAMAGE")).max(1);
         self.event(GameEvent::Attack { attacker: Actor::Hero, defender: Actor::Monster(id), hit: true, damage: dmg });
         let dead = match self.mon_mut(id) {

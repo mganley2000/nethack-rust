@@ -58,7 +58,9 @@ impl Game {
         let hp_change = self.rng().rn2(10) - 4;
         let swap = self.rng().rn2(10) == 0;
         let h = &mut self.w.hero;
+        let old = h.xlevel;
         h.xlevel = (h.xlevel + change).clamp(1, 30);
+        let new = h.xlevel;
         h.hpmax = (h.hpmax + hp_change).max(h.xlevel).max(1);
         h.hp = h.hpmax;
         if swap {
@@ -67,6 +69,11 @@ impl Game {
         h.polymorph = None;
         let what = if h.gender == Gender::Female { "woman" } else { "man" };
         self.msg(format!("You feel like a new {what}!"));
+        if new > old {
+            self.add_skill_slots(new - old);
+        } else if new < old {
+            self.lose_skill_slots(old - new);
+        }
     }
 
     /// `polymon()`: become a monster of kind `k`.

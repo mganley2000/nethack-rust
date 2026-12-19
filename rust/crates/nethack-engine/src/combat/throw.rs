@@ -1,6 +1,6 @@
 //! Throwing and firing (`src/dothrow.c`).
 
-use nethack_content::{Attribute, ObjectClass, Size};
+use nethack_content::{Attribute, ObjectClass, Property, Size};
 
 use super::Killer;
 use crate::action::direction_prompt;
@@ -9,6 +9,7 @@ use crate::event::GameEvent;
 use crate::game::{Act, Game};
 use crate::geom::Dir;
 use crate::ids::{MonsterId, ObjectId};
+use crate::skills::{EXPERT, SKILLED};
 
 /// `BOLT_LIM`.
 const BOLT_LIM: i32 = 8;
@@ -65,16 +66,10 @@ impl Game {
         let launched = self.launched(id);
         let qty = self.obj(id).map_or(1, |o| o.quantity);
         let mut shots = 1;
-        if qty > 1 && (launched || self.is_missile(id)) {
-            let role = self.cat.roles[self.w.hero.role].name.clone();
-            let skill = self.otyp(id).and_then(|k| self.cat.object(k).skill.clone()).unwrap_or_default();
-            let bonus = match role.as_str() {
-                "Ranger" if skill != "P_DAGGER" => 1,
-                "Rogue" if skill == "P_DAGGER" => 1,
-                "Samurai" if self.is_kind(id, "YA") && self.w.hero.equipment.weapon.is_some_and(|w| self.is_kind(w, "YUMI")) => 1,
-                _ => 0,
-            };
-            shots = self.rng().rnd(1 + bonus).min(qty);
+        let def = self.cat.object(self.otyp(id).expect("thrown object")).clone();
+        let dazed = self.hero_has(Property::Confusion) || self.hero_has(Property::Stunned);
+        if qty > 1 && (if def.ammo { launched } else { def.class == ObjectClass::Weapon }) && !dazed {
+            shots = self.multishot(&def, launched).min(qty);
         }
         for _ in 0..shots {
             if !self.carried(id) {
@@ -90,6 +85,53 @@ impl Game {
                 break;
             }
         }
+    }
+
+    /// Volley size (`throw_obj()` multishot): skill, role and race gear.
+    fn multishot(&mut self, def: &nethack_content::ObjectDef, launched: bool) -> i32 {
+        let role = self.cat.roles[self.w.hero.role].clone();
+        let race = self.cat.races[self.w.hero.race].noun.clone();
+        let skill = def.skill.clone().unwrap_or_default();
+        let launcher = self.w.hero.equipment.weapon;
+        let wielding = |g: &Game, kind: &str| launcher.is_some_and(|w| g.is_kind(w, kind));
+        let weak = matches!(role.name.as_str(), "Wizard" | "Priest")
+            || (role.name == "Healer" && skill != "P_KNIFE")
+            || (role.name == "Tourist" && skill != "P_DART")
+            || self.hero_has(Property::Fumbling)
+            || self.w.hero.attr(Attribute::Dex) <= 6;
+        let mut multishot = 1;
+        let level = self.w.hero.skills.level(&skill);
+        if level == EXPERT {
+            multishot += 1;
+        }
+        if (level == EXPERT || level == SKILLED) && !weak {
+            multishot += 1;
+        }
+        multishot += match role.name.as_str() {
+            "Caveman" if (def.ammo && skill == "P_SLING") || skill == "P_SPEAR" => 1,
+            "Monk" if skill == "P_SHURIKEN" => 1,
+            "Ranger" if skill != "P_DAGGER" => 1,
+            "Rogue" if skill == "P_DAGGER" => 1,
+            "Samurai" if def.id == "YA" && wielding(self, "YUMI") => 1,
+            _ => 0,
+        };
+        if !weak {
+            multishot += match race.as_str() {
+                "elf" if def.id == "ELVEN_ARROW" && wielding(self, "ELVEN_BOW") => 1,
+                "orc" if def.id == "ORCISH_ARROW" && wielding(self, "ORCISH_BOW") => 1,
+                "gnome" if def.ammo && skill == "P_CROSSBOW" => 1,
+                _ => 0,
+            };
+            let quest_launcher = launcher.and_then(|w| self.obj(w)).and_then(|o| o.artifact).is_some_and(|a| self.cat.artifact(a).id == role.quest_artifact);
+            if quest_launcher && launched {
+                multishot += 1;
+            }
+        }
+        let strength = self.str_score();
+        if multishot > 1 && def.ammo && skill == "P_CROSSBOW" && launched && strength < if race == "gnome" { 16 } else { 18 } {
+            multishot = self.rng().rnd(multishot);
+        }
+        self.rng().rnd(multishot)
     }
 
     /// Range in squares (`throwit()`).
@@ -171,14 +213,25 @@ impl Game {
             tmp += 4;
         }
         let o = self.obj(obj).cloned().expect("thrown");
+        let launcher = self.w.hero.equipment.weapon;
         if def.ammo {
             if launched {
-                if let Some(l) = self.w.hero.equipment.weapon.and_then(|w| self.obj(w)) {
+                if let Some(l) = launcher.and_then(|w| self.obj(w)) {
                     tmp += l.spe + self.cat.object(l.kind).oc1;
                 }
+                tmp += self.weapon_hit_bonus(launcher);
             } else {
                 tmp -= 4;
             }
+        } else if matches!(def.class, ObjectClass::Weapon | ObjectClass::Gem) || def.skill.is_some() {
+            tmp += if def.id == "BOOMERANG" {
+                4
+            } else if self.is_missile(obj) || def.skill.as_deref() == Some("P_SPEAR") || matches!(def.id.as_str(), "WAR_HAMMER" | "AKLYS") {
+                2
+            } else {
+                -2
+            };
+            tmp += self.weapon_hit_bonus(Some(obj));
         }
         if def.class == ObjectClass::Weapon || def.skill.is_some() {
             tmp += o.spe + def.oc1;
@@ -200,8 +253,15 @@ impl Game {
             self.msg(format!("The {what} misses {name}."));
             return true;
         }
-        let mut dmg = self.weapon_damage(obj, m.kind);
-        if !launched || self.w.hero.equipment.weapon.is_some_and(|w| self.is_kind(w, "SLING")) {
+        let mut dmg = if def.ammo && !launched { self.rng().rnd(2) } else { self.weapon_damage(obj, m.kind) };
+        let wep = if launched { launcher } else { Some(obj) };
+        if dmg > 1 && !(def.ammo && !launched) {
+            if let Some(skill) = self.weapon_skill(wep) {
+                dmg += self.weapon_dam_bonus(wep);
+                self.use_skill(&skill, 1);
+            }
+        }
+        if !launched || launcher.is_some_and(|w| self.is_kind(w, "SLING")) {
             dmg += self.damage_bonus_from_str();
         }
         self.msg(format!("The {what} hits {name}{}", if dmg > 6 { "!" } else { "." }));

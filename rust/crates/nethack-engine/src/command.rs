@@ -48,6 +48,8 @@ pub enum Command {
     Sit,
     Chat(Option<Dir>),
     Engrave(Option<String>),
+    /// `#enhance`: advance a skill (index into [`crate::skills::SKILLS`]).
+    Enhance(Option<usize>),
     Choose(Choice),
     Cancel,
 }
@@ -124,6 +126,10 @@ impl Command {
                 _ => return None,
             },
             Cast { spell: Some(s), aim: None } => Cast { spell: Some(s), aim: Some(aim(&c)?) },
+            Enhance(None) => match c {
+                Choice::Index(n) => Enhance(Some(n)),
+                _ => return None,
+            },
             Apply { item: None, aim: a, target: t } => Apply { item: Some(item(&c)?), aim: a, target: t },
             Apply { item: Some(i), aim: None, target: t } if aim(&c).is_some() => {
                 Apply { item: Some(i), aim: aim(&c), target: t }

@@ -90,6 +90,11 @@ pub struct RoleDef {
     pub special_spell: String,
     pub special_spell_bonus: i32,
     pub starting_inventory: Vec<StartingItem>,
+    /// Skills the role can advance and how far (`Skill_*[]` in
+    /// `src/u_init.c`): skill name (`P_DAGGER`) and maximum level
+    /// (1 unskilled .. 6 grand master).
+    #[serde(default)]
+    pub skills: Vec<(String, u8)>,
 }
 
 impl RoleDef {

@@ -105,6 +105,7 @@ pub fn extended(name: &str) -> Option<Command> {
         "offer" => Command::Offer(None),
         "kick" => Command::Kick(None),
         "pay" => Command::Pay,
+        "enhance" => Command::Enhance(None),
         "search" => Command::Search,
         "up" => Command::GoUp,
         "down" => Command::GoDown,

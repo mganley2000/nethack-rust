@@ -265,6 +265,8 @@ impl Game {
                         self.w.discoveries.known.remove(&k);
                     }
                 }
+                let n = self.rng().rnd(if blessed { 3 } else { 5 });
+                self.drain_skills(n);
                 self.update_vision();
                 return false;
             }
