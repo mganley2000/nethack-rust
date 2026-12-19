@@ -1,0 +1,15 @@
+[package]
+name = "nethack-import"
+description = "Reads vanilla NetHack 5.0 saves into the Rust engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+nethack-content.workspace = true
+nethack-engine.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true

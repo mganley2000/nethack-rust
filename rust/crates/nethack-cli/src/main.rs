@@ -18,17 +18,20 @@ use nethack_engine::{Catalog, Command, Game, GameEvent, NewGame, TurnOutcome, Tu
 use keys::Input;
 use term::Term;
 
-const USAGE: &str = "usage: nethack [--seed N] [--name NAME] [--role ROLE] [--race RACE] [--no-pet] [--dir DIR]";
+const USAGE: &str = "usage: nethack [--seed N] [--name NAME] [--role ROLE] [--race RACE] [--no-pet] [--dir DIR] [--import FILE]";
 
 struct Options {
     game: NewGame,
     /// Saves, bones, and scores live here.
     dir: PathBuf,
+    /// A vanilla save exported with `sfctool -c`.
+    import: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Options, String> {
     let mut cfg = NewGame { seed: seed_from_clock(), ..Default::default() };
     let mut dir = PathBuf::from("nethack-data");
+    let mut import = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
@@ -39,11 +42,12 @@ fn parse_args() -> Result<Options, String> {
             "--race" => cfg.race = Some(value()?),
             "--no-pet" => cfg.pet = false,
             "--dir" => dir = PathBuf::from(value()?),
+            "--import" => import = Some(PathBuf::from(value()?)),
             "-h" | "--help" => return Err(USAGE.into()),
             other => return Err(format!("unknown option {other}\n{USAGE}")),
         }
     }
-    Ok(Options { game: cfg, dir })
+    Ok(Options { game: cfg, dir, import })
 }
 
 fn seed_from_clock() -> u64 {
@@ -164,8 +168,16 @@ fn play(game: &mut Game, first: TurnOutcome, bones_dir: &Path) -> io::Result<Out
     }
 }
 
-/// Restore a saved game, or start a new one with any bones on hand.
+/// Import a vanilla save, restore a saved game, or start a new one with
+/// any bones on hand.
 fn start(opts: Options, cat: Arc<Catalog>) -> Result<(Game, TurnOutcome), String> {
+    if let Some(path) = &opts.import {
+        use nethack_engine::save::Importer;
+        let data = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let game = nethack_import::VanillaImporter::default().import(&data, cat).map_err(|e| format!("{}: {e}", path.display()))?;
+        let out = TurnOutcome { events: vec![GameEvent::Message("Importing vanilla save file...".into())], view: game.view(), state: game.state().clone() };
+        return Ok((game, out));
+    }
     let save_path = opts.dir.join("save.json");
     if save_path.exists() {
         let game = save::load_file(&save_path, cat).map_err(|e| format!("cannot restore {}: {e}", save_path.display()))?;

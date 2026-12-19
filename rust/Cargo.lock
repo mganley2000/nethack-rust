@@ -249,6 +249,7 @@ dependencies = [
  "crossterm",
  "nethack-content",
  "nethack-engine",
+ "nethack-import",
 ]
 
 [[package]]
@@ -268,6 +269,15 @@ dependencies = [
  "nethack-content",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "nethack-import"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "nethack-content",
+ "nethack-engine",
 ]
 
 [[package]]

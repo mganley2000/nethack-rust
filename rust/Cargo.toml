@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nethack-content", "crates/nethack-engine", "crates/nethack-cli"]
+members = ["crates/nethack-content", "crates/nethack-engine", "crates/nethack-cli", "crates/nethack-import"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ repository = "https://github.com/NetHack/NetHack"
 [workspace.dependencies]
 nethack-content = { path = "crates/nethack-content" }
 nethack-engine = { path = "crates/nethack-engine" }
+nethack-import = { path = "crates/nethack-import" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ron = "0.8"

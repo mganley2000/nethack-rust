@@ -389,12 +389,23 @@ impl Game {
 
 // ----- importing other formats -----
 
-/// Builds a [`Game`] from another program's save. No implementation for
-/// vanilla NetHack exists; a separate `nethack-import` crate would provide
-/// one by constructing a `World`, without reshaping the engine's types.
+/// Builds a [`Game`] from another program's save. The `nethack-import`
+/// crate reads vanilla NetHack's saves this way, constructing a `World`
+/// without reshaping the engine's types.
 pub trait Importer {
     type Error: std::error::Error;
     fn import(&self, data: &[u8], cat: Arc<Catalog>) -> Result<Game, Self::Error>;
+}
+
+impl Game {
+    /// A game around a world an [`Importer`] put together. The world's
+    /// catalog signature is set to `cat`'s.
+    pub fn from_imported_world(mut w: World, cat: Arc<Catalog>) -> Game {
+        w.catalog_signature = catalog_signature(&cat);
+        let mut g = Game::from_world(w, cat);
+        g.update_vision();
+        g
+    }
 }
 
 // ----- files -----

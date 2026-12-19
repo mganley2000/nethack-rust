@@ -13,4 +13,5 @@ path = "src/main.rs"
 [dependencies]
 nethack-engine.workspace = true
 nethack-content.workspace = true
+nethack-import.workspace = true
 crossterm.workspace = true
