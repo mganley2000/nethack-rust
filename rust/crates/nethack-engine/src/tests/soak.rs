@@ -10,8 +10,11 @@ use crate::game::default_data_dir;
 use crate::geom::Dir;
 use crate::rng::Rng;
 
-/// A plausible answer to whatever the prompt asks.
+/// A plausible answer to whatever the prompt asks, or now and then a cancel.
 fn answer(prompt: &crate::command::Prompt, rng: &mut Rng) -> Command {
+    if rng.rn2(10) == 0 {
+        return Command::Cancel;
+    }
     let choice = match &prompt.kind {
         PromptKind::Direction { .. } => Choice::Dir(Dir::ALL[rng.rn2(8) as usize]),
         PromptKind::YesNo => {
@@ -24,7 +27,7 @@ fn answer(prompt: &crate::command::Prompt, rng: &mut Rng) -> Command {
         PromptKind::Item { options } => Choice::Item(options[rng.rn2(options.len() as i32) as usize].id),
         PromptKind::Menu { options, multiple: true } => Choice::Items(options.iter().filter_map(|o| o.object).collect()),
         PromptKind::Menu { options, .. } => Choice::Index(options[0].index),
-        PromptKind::Text => Choice::Text("Elbereth".into()),
+        PromptKind::Text => Choice::Text(["newt", "blessed +2 long sword", "Elbereth"][rng.rn2(3) as usize].into()),
     };
     Command::Choose(choice)
 }
@@ -32,7 +35,7 @@ fn answer(prompt: &crate::command::Prompt, rng: &mut Rng) -> Command {
 fn random_command(g: &Game, rng: &mut Rng) -> Command {
     // Never climb out of the dungeon; it would end the run early.
     let on_exit = g.here() == crate::world::LevelKey::new(0, 1) && g.lvl().stair(true).is_some_and(|s| s.pos == g.hero().pos);
-    match rng.rn2(20) {
+    match rng.rn2(34) {
         0 => Command::Search,
         1 => Command::Rest,
         2 => Command::PickUp(None),
@@ -45,6 +48,18 @@ fn random_command(g: &Game, rng: &mut Rng) -> Command {
         9 => Command::Wear(None),
         10 => Command::TakeOff(None),
         11 => Command::Fight(Dir::ALL[rng.rn2(8) as usize]),
+        12 => Command::Eat(None),
+        13 => Command::Quaff(None),
+        14 => Command::Read { item: None, target: None, text: None },
+        15 => Command::Zap { item: None, aim: None, text: None },
+        16 => Command::Throw { item: None, dir: None },
+        17 => Command::Fire(None),
+        18 => Command::Cast { spell: None, aim: None },
+        19 => Command::Apply { item: None, aim: None, target: None },
+        20 => Command::Loot(None),
+        21 => Command::PutOn(None),
+        22 => Command::Remove(None),
+        23 if rng.rn2(10) == 0 => Command::Pray,
         _ => Command::Move(Dir::ALL[rng.rn2(8) as usize]),
     }
 }
@@ -53,7 +68,9 @@ fn random_command(g: &Game, rng: &mut Rng) -> Command {
 fn random_play_never_panics() {
     let catalog = Arc::new(Catalog::builtin());
     for seed in 1..=4u64 {
-        let cfg = NewGame { seed, data_dir: default_data_dir(), ..Default::default() };
+        // Cycle through roles so spellcasters and archers get exercised.
+        let role = ["Wizard", "Ranger", "Priest", "Valkyrie"][(seed as usize - 1) % 4];
+        let cfg = NewGame { seed, role: Some(role.into()), data_dir: default_data_dir(), ..Default::default() };
         let (mut g, _) = Game::new(cfg, catalog.clone()).unwrap();
         let mut rng = Rng::new(seed * 7919);
         for step in 0..2500 {

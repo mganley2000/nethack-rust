@@ -215,8 +215,15 @@ impl Game {
             props.intrinsic.insert(p);
         }
 
+        let pantheon = if role.gods.iter().all(|g| g.is_empty()) {
+            let others: Vec<usize> = (0..cat.roles.len()).filter(|i| cat.roles[*i].gods.iter().all(|g| !g.is_empty())).collect();
+            *rng.choose(&others).unwrap_or(&role_idx)
+        } else {
+            role_idx
+        };
         let start = LevelKey::new(0, 1);
         let hero = Hero {
+            pantheon,
             name: cfg.name.clone(),
             role: role_idx,
             race: race_idx,

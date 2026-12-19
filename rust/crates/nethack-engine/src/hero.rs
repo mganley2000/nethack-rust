@@ -243,6 +243,9 @@ pub struct Hero {
     pub encumbrance_warned: i32,
     /// Monsters killed per species (for the "you hear the shrieks" checks and scoring).
     pub kills: u32,
+    /// Role whose gods the hero worships; Priests borrow another role's.
+    #[serde(default)]
+    pub pantheon: usize,
 }
 
 impl Hero {

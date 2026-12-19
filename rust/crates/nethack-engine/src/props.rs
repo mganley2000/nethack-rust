@@ -84,7 +84,8 @@ impl Game {
     }
 
     pub(crate) fn blind(&self) -> bool {
-        self.hero_has(Property::Blinded) || self.w.hero.equipment.blindfold.is_some()
+        self.hero_has(Property::Blinded)
+            || self.w.hero.equipment.blindfold.is_some_and(|b| self.is_kind(b, "BLINDFOLD") || self.is_kind(b, "TOWEL"))
     }
 
     pub(crate) fn confused(&self) -> bool {

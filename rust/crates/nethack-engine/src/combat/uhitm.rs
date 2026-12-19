@@ -10,6 +10,12 @@ use crate::naming::capitalize;
 const MARTIAL: &[&str] = &["Monk", "Samurai"];
 
 impl Game {
+    /// Total enchantment of worn rings of one kind (`u.uhitinc`, `u.udaminc`).
+    pub(crate) fn ring_bonus(&self, kind: &str) -> i32 {
+        let e = &self.w.hero.equipment;
+        [e.left_ring, e.right_ring].into_iter().flatten().filter(|r| self.is_kind(*r, kind)).filter_map(|r| self.obj(r)).map(|o| o.spe).sum()
+    }
+
     /// `find_roll_to_hit()`: the hero hits if this beats `rnd(20)`.
     fn hero_to_hit(&self, id: MonsterId) -> i32 {
         let Some(m) = self.mon(id) else { return 0 };
@@ -30,6 +36,7 @@ impl Game {
         } else if MARTIAL.contains(&self.cat.roles[self.w.hero.role].name.as_str()) {
             tmp += 2;
         }
+        tmp += self.ring_bonus("RIN_INCREASE_ACCURACY");
         let enc = self.encumbrance();
         if enc > 0 {
             tmp -= enc * 2 - 1;
@@ -70,7 +77,7 @@ impl Game {
                 }
             }
         };
-        dmg = (dmg + self.damage_bonus_from_str()).max(1);
+        dmg = (dmg + self.damage_bonus_from_str() + self.ring_bonus("RIN_INCREASE_DAMAGE")).max(1);
         self.event(GameEvent::Attack { attacker: Actor::Hero, defender: Actor::Monster(id), hit: true, damage: dmg });
         let dead = match self.mon_mut(id) {
             Some(mm) => {
@@ -84,6 +91,18 @@ impl Game {
             return;
         }
         self.msg(format!("You hit {name}!"));
+        if self.w.flags.confuse_touch {
+            self.w.flags.confuse_touch = false;
+            self.msg("Your hands stop glowing red.");
+            if !self.monster_resists(id, self.w.hero.xlevel) {
+                if let Some(mm) = self.mon_mut(id) {
+                    mm.confused = true;
+                }
+                if self.can_see_monster(id) {
+                    self.msg(format!("{} appears confused.", capitalize(&self.mon_nam(id))));
+                }
+            }
+        }
         if self.mon(id).is_some_and(|mm| mm.hp < mm.hpmax / 4) && self.rng().rn2(3) == 0 {
             if let Some(mm) = self.mon_mut(id) {
                 mm.flee = mm.flee.max(10);

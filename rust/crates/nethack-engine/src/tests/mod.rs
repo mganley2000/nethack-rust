@@ -7,6 +7,7 @@ mod roles;
 mod scaffold;
 mod soak;
 mod space_hero;
+mod verbs;
 
 use std::sync::Arc;
 

@@ -1,4 +1,10 @@
-//! Spellcasting (`src/spell.c`).
+//! Wands, spells, wishes, and prayer (`src/zap.c`, `src/spell.c`,
+//! `src/objnam.c` wishing, `src/pray.c`).
+
+mod pray;
+mod spell;
+mod wish;
+mod zap;
 
 use crate::game::Game;
 

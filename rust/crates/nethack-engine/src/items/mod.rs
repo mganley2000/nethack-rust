@@ -1,6 +1,13 @@
-//! Item verbs: picking up, dropping, wielding, and wearing.
+//! Item verbs: picking up, dropping, wearing, eating, drinking, reading,
+//! applying, and looting.
 
+mod accessory;
+mod apply;
+mod container;
+mod eat;
 mod pickup;
+mod potion;
+mod scroll;
 mod wear;
 
 use crate::command::{ItemOption, Prompt, PromptKind};

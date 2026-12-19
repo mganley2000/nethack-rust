@@ -219,12 +219,19 @@ impl Game {
     pub(crate) fn stop_occupation(&mut self) {
         if let Some(occ) = self.w.occupation.take() {
             let what = match occ.kind {
-                OccupationKind::Eating { .. } => "eating",
+                OccupationKind::Eating { food, .. } => {
+                    // A bite taken from a stack was split off; put it back.
+                    if self.obj(food).is_some_and(|o| o.loc == crate::entity::ObjLoc::Limbo) {
+                        self.give_hero(food);
+                    }
+                    "eating"
+                }
                 OccupationKind::Digging { .. } => "digging",
                 OccupationKind::Searching => "searching",
                 OccupationKind::Studying { .. } => "studying",
+                OccupationKind::PickingLock { .. } => "picking the lock",
                 OccupationKind::Wearing { .. } | OccupationKind::TakingOff { .. } => "dressing",
-                OccupationKind::Praying => return,
+                OccupationKind::Praying { .. } => return,
             };
             self.msg(format!("You stop {what}."));
         }
@@ -233,6 +240,9 @@ impl Game {
 
     /// Something threatening happened to the hero.
     pub(crate) fn interrupt(&mut self) {
+        if self.praying() {
+            return;
+        }
         if self.w.occupation.is_some() {
             self.interrupted = true;
         }

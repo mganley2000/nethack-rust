@@ -67,6 +67,9 @@ pub struct Object {
     pub recharged: u8,
     pub inv_letter: Option<char>,
     pub loc: ObjLoc,
+    /// Nutrition already eaten from this food (C's `oeaten` counts the rest).
+    #[serde(default)]
+    pub eaten: i32,
 }
 
 impl Object {
@@ -92,6 +95,7 @@ impl Object {
             recharged: 0,
             inv_letter: None,
             loc: ObjLoc::Limbo,
+            eaten: 0,
         }
     }
 

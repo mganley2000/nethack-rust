@@ -6,6 +6,8 @@ mod movement;
 use crate::command::{Command, Prompt, PromptKind};
 use crate::game::{Act, Game, OccupationKind};
 
+pub(crate) use movement::Arrival;
+
 impl Game {
     pub(crate) fn perform(&mut self, cmd: Command) -> Act {
         use Command::*;
@@ -27,8 +29,20 @@ impl Game {
             Wield(item) => self.wield(item),
             Wear(item) => self.wear(item),
             TakeOff(item) => self.take_off(item),
+            PutOn(item) => self.put_on(item),
+            Remove(item) => self.remove_accessory(item),
+            Eat(item) => self.eat(item),
+            Quaff(item) => self.quaff(item),
+            Read { item, target, text } => self.read(item, target, text),
+            Zap { item, aim, text } => self.zap(item, aim, text),
+            Throw { item, dir } => self.throw(item, dir),
+            Fire(dir) => self.fire(dir),
+            Cast { spell, aim } => self.cast(spell, aim),
+            Apply { item, aim, target } => self.apply(item, aim, target),
+            Loot(chosen) => self.loot(chosen),
+            Pray => self.pray(),
             Choose(_) | Cancel => Act::Free,
-            _ => {
+            Kick(Some(_)) | Chat(Some(_)) | Offer(_) | Pay | Sit | Engrave(_) => {
                 self.msg("That command is not available yet.");
                 Act::Free
             }
@@ -37,15 +51,34 @@ impl Game {
 
     /// One move of a multi-turn action.
     pub(crate) fn continue_occupation(&mut self) {
-        let Some(occ) = self.w.occupation.as_mut() else { return };
-        occ.turns_left -= 1;
-        let kind = occ.kind.clone();
-        let done = occ.turns_left <= 0;
-        if let OccupationKind::Searching = kind {
-            self.search();
-        }
+        let Some(occ) = self.w.occupation.clone() else { return };
+        let left = occ.turns_left - 1;
+        let done = match occ.kind {
+            OccupationKind::Searching => {
+                self.search();
+                left <= 0
+            }
+            OccupationKind::Eating { food, .. } => self.eat_bite(food, left <= 0),
+            OccupationKind::Studying { book } => {
+                if left <= 0 {
+                    self.finish_study(book);
+                }
+                left <= 0
+            }
+            OccupationKind::Digging { .. } => self.dig_tick() || left <= 0,
+            OccupationKind::PickingLock { target, lock, chance } => self.pick_lock_tick(target, lock, chance) || left <= 0,
+            OccupationKind::Praying { outcome } => {
+                if left <= 0 {
+                    self.finish_prayer(outcome);
+                }
+                left <= 0
+            }
+            OccupationKind::Wearing { .. } | OccupationKind::TakingOff { .. } => left <= 0,
+        };
         if done {
             self.w.occupation = None;
+        } else if let Some(o) = self.w.occupation.as_mut() {
+            o.turns_left = left;
         }
     }
 }

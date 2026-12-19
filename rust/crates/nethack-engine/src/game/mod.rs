@@ -85,6 +85,7 @@ pub enum Confirm {
     LeaveShop,
     /// Climbing the up stairs on level 1 ends the game.
     LeaveDungeon,
+    Pray,
 }
 
 /// A multi-turn action in progress (`occupation`).
@@ -96,13 +97,19 @@ pub struct Occupation {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum OccupationKind {
-    Eating { food: ObjectId },
+    /// `total` nutrition for the whole meal; `can_choke`: the hero was
+    /// satiated when the meal began.
+    Eating { food: ObjectId, total: i32, can_choke: bool },
     Wearing { item: ObjectId },
     TakingOff { item: ObjectId },
-    Digging { target: crate::geom::Pos, down: bool },
-    Praying,
+    /// `effort` reaches 100 for rock or 250 for a hole (`dig()`).
+    Digging { target: crate::geom::Pos, down: bool, effort: i32 },
+    /// The god's answer, decided when the prayer began (`p_type`).
+    Praying { outcome: i32 },
     Searching,
     Studying { book: ObjectId },
+    /// Percent chance each turn to (un)lock the door at `target`.
+    PickingLock { target: crate::geom::Pos, lock: bool, chance: i32 },
 }
 
 /// The result of one command.
@@ -122,6 +129,9 @@ pub(crate) enum Act {
     Took,
     /// Needs more input before it can proceed.
     Ask(Prompt),
+    /// Needs input, and the answer completes this command instead (a wish
+    /// that was not understood is asked again with its text slot empty).
+    AskFor(Prompt, Box<Command>),
     /// Needs a yes/no before committing.
     Confirm(Confirm, String),
 }
@@ -213,6 +223,10 @@ impl Game {
             Act::Took => self.end_hero_action(),
             Act::Ask(prompt) => {
                 self.w.pending = Some(Pending { command: cmd, confirmed: self.confirmed.clone(), asking: None });
+                self.w.state = TurnState::NeedChoice(prompt);
+            }
+            Act::AskFor(prompt, next) => {
+                self.w.pending = Some(Pending { command: *next, confirmed: self.confirmed.clone(), asking: None });
                 self.w.state = TurnState::NeedChoice(prompt);
             }
             Act::Confirm(key, text) => {

@@ -4,6 +4,7 @@
 
 mod mhitm;
 mod mhitu;
+mod throw;
 mod uhitm;
 
 use nethack_content::{Attack, AttackType, Attribute, DamageType, GenFlag, MonFlag, MonsterKind, ObjectClass, Size};
@@ -250,9 +251,38 @@ impl Game {
         }
     }
 
+    /// Non-melee damage to a monster (rays, explosions, missiles). Returns
+    /// true if it died.
+    pub(crate) fn damage_monster(&mut self, id: MonsterId, dmg: i32, by: Killer) -> bool {
+        self.wake_monster(id);
+        if by == Killer::Hero {
+            if let Some(m) = self.mon_mut(id) {
+                if m.peaceful && !m.is_tame() {
+                    m.peaceful = false;
+                    m.angered = true;
+                }
+            }
+        }
+        let dead = match self.mon_mut(id) {
+            Some(m) => {
+                m.hp -= dmg;
+                m.hp < 1
+            }
+            None => return false,
+        };
+        if dead {
+            self.monster_dies(id, by);
+        }
+        dead
+    }
+
     /// Damage to the hero from any source, ending the game at zero.
     pub(crate) fn hurt_hero(&mut self, dmg: i32, killer: &str) {
         if dmg <= 0 {
+            return;
+        }
+        if self.praying() {
+            self.msg("You are unharmed.");
             return;
         }
         self.interrupt();

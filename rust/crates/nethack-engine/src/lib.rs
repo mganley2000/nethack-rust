@@ -9,6 +9,7 @@
 mod action;
 mod combat;
 pub mod command;
+mod effects;
 pub mod entity;
 pub mod event;
 pub mod game;

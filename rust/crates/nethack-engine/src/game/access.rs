@@ -122,6 +122,8 @@ impl Game {
             && x.corpse_of == y.corpse_of
             && x.name == y.name
             && x.unpaid == y.unpaid
+            && x.eaten == 0
+            && y.eaten == 0
             && x.artifact.is_none()
             && y.artifact.is_none()
             && !x.lit

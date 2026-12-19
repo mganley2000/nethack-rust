@@ -177,7 +177,7 @@ impl Game {
             }
             DamageType::DrainLife => {
                 if self.rng().rn2(3) == 0 && !resisted(self, Property::DrainRes) {
-                    self.lose_level();
+                    self.lose_level(Some("life drainage"));
                 }
             }
             _ => {}
@@ -232,11 +232,15 @@ impl Game {
         }
     }
 
-    /// `losexp()`: drained at level 1 is fatal.
-    fn lose_level(&mut self) {
+    /// `losexp()`: at level 1 a `drainer` kills; without one, experience
+    /// just resets.
+    pub(crate) fn lose_level(&mut self, drainer: Option<&str>) {
         let h = &mut self.w.hero;
         if h.xlevel <= 1 {
-            self.hero_dies("killed by life drainage", crate::command::EndKind::Died);
+            match drainer {
+                Some(d) => self.hero_dies(&format!("killed by {d}"), crate::command::EndKind::Died),
+                None => h.exp = 0,
+            }
             return;
         }
         let old = h.xlevel;
