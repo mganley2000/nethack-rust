@@ -53,6 +53,16 @@ impl Game {
         if self.hero_out_of_reach_underwater(id) {
             return;
         }
+        if self.prayer_invulnerable() {
+            if self.w.hero.held_by == Some(id) {
+                self.msg(format!("{} loosens its grip slightly.", crate::naming::capitalize(&self.mon_nam(id))));
+            } else if self.can_see_monster(id) {
+                self.msg(format!("{} starts to attack you, but pulls back.", crate::naming::capitalize(&self.mon_nam(id))));
+            } else {
+                self.msg("You feel something move nearby.");
+            }
+            return;
+        }
         let Some(m) = self.mon(id).cloned() else { return };
         if self.monster_attacks_with_item(id) {
             return;
@@ -231,6 +241,7 @@ impl Game {
                     let t = if sick > 0 { sick / 3 + 1 } else { self.rng().rn1(con, 20) };
                     self.msg("You feel very sick.");
                     self.make_sick(t, true, crate::hero::SICK_NONVOMITABLE);
+                    self.set_sick_cause(self.cat.monster(m.kind).name.clone());
                 }
             }
             DamageType::Stick if !m.cancelled && self.w.hero.held_by.is_none() => self.set_ustuck(id),

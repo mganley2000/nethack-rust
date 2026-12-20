@@ -278,6 +278,7 @@ impl Game {
             stuck_in_lava: None,
             wounded_legs: 0,
             sick_type: 0,
+            sick_cause: None,
         };
 
         let signature = crate::save::catalog_signature(&cat);

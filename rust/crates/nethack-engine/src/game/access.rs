@@ -257,7 +257,7 @@ impl Game {
             if let Some(o) = self.obj_mut(id) {
                 o.unpaid = false;
             }
-            self.add_shop_debit(price);
+            self.add_shop_debit_quan(price, q as i32);
         }
         self.detach_object(id);
         if let Some(o) = self.w.objects.remove(id) {

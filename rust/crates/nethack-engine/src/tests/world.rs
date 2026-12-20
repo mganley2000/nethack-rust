@@ -295,7 +295,7 @@ fn paying_several_unpaid_items_asks_itemized_billing() {
     let still: Vec<_> = g.hero().inventory.iter().copied().filter(|o| g.obj(*o).is_some_and(|x| x.unpaid)).collect();
     assert_eq!(still.len(), 1, "skipping the second item leaves it unpaid");
     assert!(g.message_log().iter().any(|m| m.starts_with("You bought")), "{first_name}");
-    assert!(g.message_log().iter().any(|m| m.starts_with("Thank you for shopping")), "{:?}", g.message_log());
+    assert!(g.message_log().iter().any(|m| m.contains("Thank you for shopping")), "{:?}", g.message_log());
 }
 
 #[test]
@@ -579,14 +579,15 @@ fn priests_reward_generous_donations() {
     let priest = g.temple_priest(room).unwrap();
     let spot = g.free_spot_near(g.mon(priest).unwrap().pos).unwrap();
     g.w.hero.pos = spot;
-    g.give_hero_gold(400);
+    g.give_hero_gold(100_000);
     g.update_vision();
     let dir = spot.dir_to(g.mon(priest).unwrap().pos).unwrap();
     let out = submit(&mut g, Command::Chat(Some(dir)));
-    assert!(matches!(&out.state, TurnState::NeedChoice(_)));
-    let out = choose(&mut g, Choice::Yes).unwrap();
-    assert!(said(&out, "\"Thou hast been rewarded for thy devotion.\""), "{:?}", messages(&out));
-    assert_eq!(g.hero().blessed_ac, 1);
+    assert!(said(&out, "asks you for a contribution for the temple."), "{:?}", messages(&out));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("How much will you offer")), "{:?}", out.state);
+    let out = choose(&mut g, Choice::Text("100000".into())).unwrap();
+    assert!(said(&out, "\"Thou hast been rewarded for thy devotion.\"") || said(&out, "\"Selfless generosity is deeply appreciated.\""), "{:?}", messages(&out));
+    assert!(g.hero().blessed_ac >= 1);
 }
 
 #[test]

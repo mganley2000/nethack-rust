@@ -44,6 +44,12 @@ impl Game {
         matches!(self.w.occupation.as_ref().map(|o| &o.kind), Some(OccupationKind::Praying { .. }))
     }
 
+    /// Successful prayer outside Gehennom (`u.uinvulnerable`).
+    pub(crate) fn prayer_invulnerable(&self) -> bool {
+        let success = matches!(self.w.occupation.as_ref().map(|o| &o.kind), Some(OccupationKind::Praying { outcome: 2 }));
+        success && !self.w.dungeon.info(self.here().dungeon).is_some_and(|d| d.hellish)
+    }
+
     /// `align_gname()`.
     pub(crate) fn god_name(&self, align: Alignment) -> String {
         let gods = &self.cat.roles[self.w.hero.pantheon].gods;

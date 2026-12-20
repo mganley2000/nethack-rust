@@ -122,6 +122,12 @@ impl Game {
             self.vault_guard_turn(id);
             return;
         }
+        if let crate::entity::MonsterRole::Priest { room, .. } = m.role {
+            if self.lvl().rooms.get(room).is_some_and(|r| r.contains(m.pos)) {
+                self.priest_turn(id);
+                return;
+            }
+        }
         if m.check_gear {
             if let Some(mm) = self.mon_mut(id) {
                 mm.check_gear = false;

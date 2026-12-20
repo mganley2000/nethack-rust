@@ -120,7 +120,15 @@ impl Game {
             }
             "POT_FRUIT_JUICE" | "POT_SEE_INVISIBLE" => {
                 let juice = id == "POT_FRUIT_JUICE";
-                self.msg(if cursed && !juice { "Yecch!  This tastes rotten." } else { "This tastes like fruit juice." });
+                let diluted = o.diluted;
+                let fruit = if diluted { "reconstituted slime mold juice" } else { "slime mold juice" };
+                if cursed && !juice {
+                    self.msg(if self.hero_has(Property::Halluc) { "Yecch!  This tastes overripe." } else { "Yecch!  This tastes rotten." });
+                } else if self.hero_has(Property::Halluc) {
+                    self.msg(format!("This tastes like 10% real {fruit} all-natural beverage."));
+                } else {
+                    self.msg(format!("This tastes like {fruit}."));
+                }
                 self.w.hero.nutrition += if blessed { 10 } else { 0 } + 10 * (2 + bc);
                 if !juice && !cursed {
                     if blessed {
@@ -301,7 +309,7 @@ impl Game {
                     self.msg("You have a strange feeling for a moment, then it passes.");
                     return false;
                 }
-                self.msg("You sense the presence of objects.");
+                self.msg("You detect the presence of objects.");
             }
             "POT_ENLIGHTENMENT" => {
                 if cursed {

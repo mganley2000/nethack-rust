@@ -273,15 +273,22 @@ impl Game {
         self.w.hero.inventory.iter().any(|o| self.obj(*o).is_some_and(|x| x.unpaid))
     }
 
-    /// Charge the shopkeeper of the hero's room for a used-up unpaid item.
+    /// Charge the shopkeeper of the hero's room for a used-up unpaid item
+    /// (`stolen_value()`: "You owe <shk> N zorkmids for it!").
     pub(crate) fn add_shop_debit(&mut self, amount: i64) {
+        self.add_shop_debit_quan(amount, 1);
+    }
+
+    /// Same as [`Game::add_shop_debit`], naming a stack (`for them!`).
+    pub(crate) fn add_shop_debit_quan(&mut self, amount: i64, quan: i32) {
         let keeper = self.shop_at(self.w.hero.pos).and_then(|(_, k)| k);
         let Some(k) = keeper else { return };
         if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
             s.debit += amount;
         }
         let name = self.keeper_name(k);
-        self.msg(format!("You owe {name} {amount} zorkmids."));
+        let them = if quan > 1 { "them" } else { "it" };
+        self.msg(format!("You owe {name} {amount} zorkmids for {them}!"));
     }
 
     /// Make a shopkeeper (or any peaceful) hostile. Vanilla `rile_shk()` /
@@ -865,6 +872,7 @@ impl Game {
             return Act::Free;
         }
         let debit = self.keeper_state(k).map_or(0, |s| s.debit);
+        let mut paid = false;
         if debit > 0 {
             let credit = self.keeper_state(k).map_or(0, |s| s.credit);
             self.msg(format!("You owe {name} {debit} zorkmids for the use of merchandise."));
@@ -891,22 +899,42 @@ impl Game {
                 s.credit = (credit - debit).max(0);
                 s.debit = 0;
             }
+            paid = true;
         }
         let items = self.unpaid_items();
         if items.is_empty() {
-            self.thank_shop(k);
+            if paid {
+                self.thank_shop(k);
+            }
+            return Act::Took;
+        }
+        let credit = self.keeper_state(k).map_or(0, |s| s.credit);
+        let funds = self.hero_gold() + credit;
+        if funds == 0 {
+            self.msg(if paid { "You have no gold or credit left." } else { "You have no gold or credit." });
+            return Act::Took;
+        }
+        let cheapest = items.iter().map(|o| self.obj(*o).map_or(0, |x| self.unit_price(*o) * x.quantity as i64)).min().unwrap_or(0);
+        if funds < cheapest {
+            if items.len() == 1 {
+                self.msg("You don't have enough gold to buy the item on your bill.");
+            } else {
+                self.msg("You don't have enough gold to buy any of the items you've picked.");
+            }
             return Act::Took;
         }
         if items.len() == 1 {
-            self.pay_one_item(k, items[0]);
-            self.thank_shop(k);
+            paid |= self.pay_one_item(k, items[0]);
+            if paid {
+                self.thank_shop(k);
+            }
             return Act::Took;
         }
         self.ask(
             Prompt { text: "Itemized billing?".into(), kind: PromptKind::YesNo },
-            PendingEffect::ItemizedBilling { keeper: k, items, paid: debit > 0 },
+            PendingEffect::ItemizedBilling { keeper: k, items, paid },
         );
-        if debit > 0 { Act::Took } else { Act::Free }
+        if paid { Act::Took } else { Act::Free }
     }
 
     fn unpaid_items(&self) -> Vec<ObjectId> {
@@ -933,7 +961,8 @@ impl Game {
         let price = self.unit_price(o) * x.quantity as i64;
         let credit = self.keeper_state(k).map_or(0, |s| s.credit);
         if self.hero_gold() + credit < price {
-            self.msg(format!("You don't have enough money to buy {}.", self.the_obj(o)));
+            let credit_word = if credit > 0 { " or credit" } else { "" };
+            self.msg(format!("You don't have gold{credit_word} enough to pay for {}.", self.pay_name(o)));
             return false;
         }
         let cash = self.use_credit(k, price);
@@ -950,7 +979,7 @@ impl Game {
 
     fn thank_shop(&mut self, k: MonsterId) {
         let name = self.keeper_name(k);
-        self.msg(format!("Thank you for shopping in {name}'s {}!", self.shop_kind_name(k)));
+        self.msg(format!("\"Thank you for shopping in {name}'s {}!\"", self.shop_kind_name(k)));
     }
 
     pub(crate) fn answer_itemized_billing(&mut self, k: MonsterId, items: Vec<ObjectId>, paid: bool, answer: Option<Choice>) {
@@ -1042,13 +1071,13 @@ impl Game {
             for o in goods {
                 let (cost, each) = quote(self, o);
                 let price = if cost == 0 { "no charge".to_string() } else { format!("{cost} zorkmids{}", if each { " each" } else { "" }) };
-                self.msg(format!("{}, {price}", self.doname(o)));
+                self.msg(format!("{}, {price}", self.pay_name(o)));
             }
             return true;
         }
         let o = goods[0];
         let (cost, each) = quote(self, o);
-        let name = crate::naming::capitalize(&self.doname(o));
+        let name = crate::naming::capitalize(&self.pay_name(o));
         if cost == 0 {
             self.msg(format!("\"{name}, no charge!\""));
         } else {

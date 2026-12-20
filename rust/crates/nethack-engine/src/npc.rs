@@ -193,18 +193,86 @@ impl Game {
 
     // ----- temples -----
 
+    /// `findpriest()`: the priest of `room`, only while they are in it.
     pub(crate) fn temple_priest(&self, room: usize) -> Option<MonsterId> {
-        self.monsters_here().into_iter().find(|m| self.mon(*m).is_some_and(|x| matches!(x.role, MonsterRole::Priest { room: r, .. } if r == room)))
+        let bounds = self.lvl().rooms.get(room)?;
+        self.monsters_here().into_iter().find(|m| {
+            self.mon(*m).is_some_and(|x| matches!(x.role, MonsterRole::Priest { room: r, .. } if r == room) && bounds.contains(x.pos))
+        })
+    }
+
+    fn priest_in_temple(&self, p: MonsterId) -> bool {
+        self.mon(p).is_some_and(|m| match m.role {
+            MonsterRole::Priest { room, .. } => self.lvl().rooms.get(room).is_some_and(|r| r.contains(m.pos)),
+            _ => false,
+        })
+    }
+
+    fn priest_voice(&self, p: MonsterId) -> String {
+        if self.can_see_monster(p) {
+            capitalize(&self.mon_nam(p))
+        } else {
+            "A nearby voice".into()
+        }
+    }
+
+    /// `pri_move()`: mill around the altar while inside the temple.
+    pub(crate) fn priest_turn(&mut self, p: MonsterId) {
+        let Some(m) = self.mon(p).cloned() else { return };
+        let MonsterRole::Priest { room, .. } = m.role else { return };
+        let Some(r) = self.lvl().rooms.get(room).cloned() else { return };
+        if !r.contains(m.pos) {
+            return;
+        }
+        let altar = self.lvl().altars.iter().find(|a| r.contains(a.pos)).map(|a| a.pos).unwrap_or(m.pos);
+        let mut gx = altar.x + self.rng().rn1(3, -1);
+        let mut gy = altar.y + self.rng().rn1(3, -1);
+        let hero = self.w.hero.pos;
+        let hostile = !m.peaceful;
+        if hostile {
+            if m.pos.is_adjacent(hero) {
+                self.monster_attacks_hero(p);
+                return;
+            }
+            if self.lvl().room_at(hero) == Some(room) && m.blinded == 0 {
+                gx = hero.x;
+                gy = hero.y;
+            }
+        }
+        let avoid = m.peaceful && !self.hero_has(nethack_content::Property::Invis);
+        let goal = crate::geom::Pos::new(gx, gy);
+        if m.pos == goal {
+            return;
+        }
+        let step = m.pos.neighbors().filter(|q| {
+            r.contains(*q)
+                && self.lvl().is_empty_floor(*q)
+                && *q != hero
+                && self.monster_at(*q).is_none()
+                && (!avoid || !q.is_adjacent(hero))
+        }).min_by_key(|q| q.dist2(goal));
+        if let Some(to) = step.filter(|q| q.dist2(goal) < m.pos.dist2(goal) || hostile) {
+            self.move_monster(p, to);
+            self.event(crate::event::GameEvent::MonsterMoved { id: p, from: m.pos, to });
+        }
     }
 
     /// `intemple()`.
     pub(crate) fn enter_temple(&mut self, room: usize) {
         let altar = self.lvl().altars.iter().find(|a| self.lvl().rooms[room].contains(a.pos)).cloned();
-        let Some(p) = self.temple_priest(room) else { return };
+        let Some(p) = self.temple_priest(room) else {
+            match self.rng().rn2(4) {
+                0 => self.msg("You have an eerie feeling..."),
+                1 => self.msg("You feel like you are being watched."),
+                2 => self.msg("A shiver runs down your spine."),
+                _ => {}
+            }
+            return;
+        };
         let high = altar.as_ref().is_some_and(|a| a.high);
         let in_sanctum = self.lvl().special.as_deref() == Some("sanctum");
         if high && in_sanctum {
-            self.msg(format!("{} intones:", capitalize(&self.mon_nam(p))));
+            self.msg(format!("{} intones:", self.priest_voice(p)));
             if self.mon(p).is_some_and(|m| m.peaceful) {
                 self.msg("\"Infidel, you have entered Moloch's Sanctum!\"");
                 self.msg("\"Be gone!\"");
@@ -219,7 +287,7 @@ impl Game {
         if self.mon(p).is_some_and(|m| !m.peaceful) {
             return;
         }
-        self.msg(format!("{} intones:", capitalize(&self.mon_nam(p))));
+        self.msg(format!("{} intones:", self.priest_voice(p)));
         self.msg("\"Pilgrim, you enter a sacred place!\"");
         if high {
             return;
@@ -234,19 +302,63 @@ impl Game {
     /// `priest_talk()`: donations buy protection.
     fn priest_chat(&mut self, p: MonsterId) -> Act {
         let name = capitalize(&self.mon_nam(p));
-        if self.mon(p).is_some_and(|m| !m.peaceful) {
-            self.msg(format!("{name} says: \"Thou wouldst have words, eh?  I'll give thee a word or two!\""));
+        if !self.priest_in_temple(p) || self.mon(p).is_some_and(|m| !m.peaceful) {
+            if let Some(m) = self.mon_mut(p) {
+                m.peaceful = false;
+            }
+            const CRANKY: [&str; 3] = [
+                "Thou wouldst have words, eh?  I'll give thee a word or two!",
+                "Talk?  Here is what I have to say!",
+                "Pilgrim, I would speak no longer with thee.",
+            ];
+            let i = self.rng().rn2(3) as usize;
+            self.msg(format!("{name} says: \"{}\"", CRANKY[i]));
             return Act::Took;
         }
         let gold = self.hero_gold();
         if gold <= 0 {
-            self.msg(format!("{name} asks you for a contribution for the temple."));
+            self.msg(format!("{name} is not interested."));
             return Act::Took;
         }
-        let level = self.w.hero.xlevel as i64;
-        let offer = gold.min(400 * level);
-        if !self.confirmed(Confirm::Donate) {
-            return Act::Confirm(Confirm::Donate, format!("{name} asks for a contribution.  Donate {offer} gold pieces?"));
+        let level = self.w.hero.xlevel.max(1) as i64;
+        let suggested = level * self.rng().rn1(101, 150) as i64;
+        let mut quan = gold / (suggested * 3).max(1);
+        if quan < 1 {
+            quan = 1;
+        }
+        self.msg(format!("{name} asks you for a contribution for the temple."));
+        self.ask(
+            crate::command::Prompt {
+                text: format!("How much will you offer (suggested: {} or {})?", suggested * quan, suggested * quan * 2),
+                kind: crate::command::PromptKind::Text,
+            },
+            crate::asks::PendingEffect::PriestDonate { priest: p, suggested, quan },
+        );
+        Act::Took
+    }
+
+    /// `bribe()` plus the rest of `priest_talk()`.
+    pub(crate) fn answer_priest_donate(&mut self, p: MonsterId, suggested: i64, quan: i64, answer: Option<String>) {
+        if self.mon(p).is_none() {
+            return;
+        }
+        let asked: i64 = answer.as_deref().map(str::trim).and_then(|t| {
+            let end = t.char_indices().find(|(i, c)| !(c.is_ascii_digit() || (*i == 0 && *c == '-'))).map_or(t.len(), |(i, _)| i);
+            t[..end].parse().ok()
+        }).unwrap_or(0);
+        let cash = self.hero_gold();
+        let offer = if asked <= 0 {
+            self.msg("You refuse.");
+            0
+        } else if asked >= cash {
+            self.msg("You give the priest all your gold.");
+            cash
+        } else {
+            asked
+        };
+        if offer == 0 {
+            self.msg("\"Thou shalt regret thine action!\"");
+            return;
         }
         self.take_hero_gold(offer);
         let g = self.kind_of("GOLD_PIECE");
@@ -255,9 +367,10 @@ impl Game {
             o.quantity = offer as i32;
         }
         self.give_monster(coins, p);
-        if offer < 200 * level {
-            self.msg(if gold > offer * 2 { "\"Cheapskate.\"" } else { "\"I thank thee for thy contribution.\"" });
-        } else if offer < 400 * level {
+        let gold_left = self.hero_gold();
+        if offer < suggested * quan {
+            self.msg(if gold_left > offer * 2 { "\"Cheapskate.\"" } else { "\"I thank thee for thy contribution.\"" });
+        } else if offer < suggested * quan * 2 {
             self.msg("\"Thou art indeed a pious individual.\"");
         } else {
             let b = self.w.hero.blessed_ac;
@@ -268,7 +381,6 @@ impl Game {
                 self.msg("\"Selfless generosity is deeply appreciated.\"");
             }
         }
-        Act::Took
     }
 
     /// Put a priest in a temple room (`priestini()`).

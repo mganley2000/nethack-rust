@@ -282,6 +282,9 @@ pub struct Hero {
     /// [`SICK_NONVOMITABLE`], or both.
     #[serde(default)]
     pub sick_type: u8,
+    /// Delayed killer name for sickness (`find_delayed_killer(SICK)`).
+    #[serde(default)]
+    pub sick_cause: Option<String>,
 }
 
 pub const SICK_VOMITABLE: u8 = 1;

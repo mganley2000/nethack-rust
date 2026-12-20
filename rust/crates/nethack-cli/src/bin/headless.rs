@@ -849,6 +849,7 @@ fn main() {
         let mut cmd: Option<Command> = None;
         let mut show_inv = false;
         let mut show_help = false;
+        let mut look_msgs: Option<Vec<String>> = None;
         let mut do_save = false;
         let mut do_quit = false;
 
@@ -877,7 +878,14 @@ fn main() {
             match parse_idle(&line, &view) {
                 Ok(Action::Cmd(c)) => cmd = Some(c),
                 Ok(Action::Inventory) => show_inv = true,
-                Ok(Action::Look) => println!("{}", look_text(&view)),
+                Ok(Action::Look) => {
+                    let text = look_text(&view);
+                    if opts.json {
+                        look_msgs = Some(text.lines().map(str::to_string).collect());
+                    } else {
+                        println!("{text}");
+                    }
+                }
                 Ok(Action::Help) => show_help = true,
                 Ok(Action::Save) => do_save = true,
                 Ok(Action::Quit) => do_quit = true,
@@ -944,8 +952,9 @@ fn main() {
             continue;
         }
 
-        if error.is_some() || show_inv || show_help || line.trim() == "map" {
-            emit(&opts, &mut rec, &view, &[], &state, error.as_deref());
+        if error.is_some() || show_inv || show_help || look_msgs.is_some() || line.trim() == "map" {
+            let msgs = look_msgs.as_deref().unwrap_or(&[]);
+            emit(&opts, &mut rec, &view, msgs, &state, error.as_deref());
         }
     }
 }

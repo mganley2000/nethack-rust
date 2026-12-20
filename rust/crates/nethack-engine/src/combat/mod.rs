@@ -339,8 +339,7 @@ impl Game {
         if dmg <= 0 {
             return;
         }
-        if self.praying() {
-            self.msg("You are unharmed.");
+        if self.prayer_invulnerable() {
             return;
         }
         self.interrupt();

@@ -187,7 +187,7 @@ impl Game {
         let price = self.unit_price(id) * quantity as i64;
         let hero_inside = self.shop_at(self.w.hero.pos).is_some_and(|(r, _)| r == room);
         if hero_inside {
-            self.add_shop_debit(price);
+            self.add_shop_debit_quan(price, quantity);
         } else {
             if self.can_see_monster(k) {
                 let hero = self.w.hero.name.clone();

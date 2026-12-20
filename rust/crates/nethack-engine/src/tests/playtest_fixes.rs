@@ -1095,3 +1095,267 @@ fn wand_polymorph_is_silent_when_the_species_does_not_change() {
     }
     panic!("never observed a same-species polymorph: {:?}", g.message_log());
 }
+
+fn add_room(g: &mut Game, (lx, ly): (i32, i32), (hx, hy): (i32, i32), doors: Vec<crate::geom::Pos>) -> usize {
+    let (a, b) = (at(lx, ly), at(hx, hy));
+    let lvl = g.lvl_mut();
+    let idx = lvl.rooms.len();
+    lvl.rooms.push(Room { lx: a.x, ly: a.y, hx: b.x, hy: b.y, lit: true, kind: RoomKind::Ordinary, doors, ..Default::default() });
+    for y in a.y..=b.y {
+        for x in a.x..=b.x {
+            if let Some(c) = lvl.cells.get_mut(crate::geom::Pos::new(x, y)) {
+                c.room = Some(idx as u8);
+            }
+        }
+    }
+    idx
+}
+
+fn shop_game() -> (Game, MonsterId) {
+    let mut g = arena("Valkyrie", &["-------", "|.....|", "|.....|", "|.....|", "|.....|", "---+---", "   .   ", "   @   "]);
+    let room = add_room(&mut g, (1, 1), (5, 4), vec![at(3, 5)]);
+    g.lvl_mut().set_terrain(at(3, 5), Terrain::Door(crate::world::DoorState::NoDoor));
+    assert!(g.make_shop(room, ShopKind::General));
+    let keeper = g.lvl().rooms[room].keeper.unwrap();
+    g.update_vision();
+    (g, keeper)
+}
+
+#[test]
+fn object_detection_says_detect() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    let k = g.kind_of("DAGGER");
+    let dagger = g.make_object(k, false);
+    g.place_here(dagger, at(3, 1));
+    let o = give(&mut g, "POT_OBJECT_DETECTION", 0);
+    let out = submit(&mut g, Command::Quaff(Some(o)));
+    assert!(said(&out, "You detect the presence of objects."), "{:?}", messages(&out));
+    assert!(!said(&out, "You sense the presence of objects."), "{:?}", messages(&out));
+}
+
+#[test]
+fn blank_paper_is_an_unlabeled_scroll() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    let paper = give(&mut g, "SCR_BLANK_PAPER", 0);
+    if let Some(o) = g.obj_mut(paper) {
+        o.known = false;
+        o.desc_known = true;
+    }
+    let name = g.doname(paper);
+    assert!(name.contains("unlabeled scroll"), "{name}");
+    assert!(!name.contains("labeled unlabeled"), "{name}");
+}
+
+#[test]
+fn fruit_juice_uses_the_fruit_name() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    let o = give(&mut g, "POT_FRUIT_JUICE", 0);
+    let out = submit(&mut g, Command::Quaff(Some(o)));
+    assert!(said(&out, "This tastes like slime mold juice."), "{:?}", messages(&out));
+}
+
+#[test]
+fn hallucinated_see_invisible_tastes_like_a_beverage() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    g.w.hero.props.add_timeout(nethack_content::Property::Halluc, 20);
+    let o = give(&mut g, "POT_SEE_INVISIBLE", 0);
+    let out = submit(&mut g, Command::Quaff(Some(o)));
+    assert!(said(&out, "This tastes like 10% real slime mold juice all-natural beverage."), "{:?}", messages(&out));
+}
+
+#[test]
+fn food_poisoning_death_is_poisoned_by_the_rotted_corpse() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.make_sick(2, true, crate::hero::SICK_VOMITABLE);
+    g.set_sick_cause("rotted newt corpse");
+    *g.w.hero.attr_mut(nethack_content::Attribute::Con) = 0;
+    for _ in 0..8 {
+        if g.is_over() {
+            break;
+        }
+        submit(&mut g, Command::Search);
+    }
+    assert!(g.is_over(), "{:?}", g.message_log());
+    let cause = match &g.w.state {
+        TurnState::GameOver(e) => e.cause.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(cause, "poisoned by a rotted newt corpse");
+}
+
+#[test]
+fn too_soon_prayer_does_not_block_damage() {
+    let mut g = arena("Valkyrie", &["-----", "|...|", "|.@.|", "|...|", "-----"]);
+    g.w.hero.prayer_timeout = 1000;
+    g.w.hero.hp = 8;
+    g.w.hero.hpmax = 16;
+    let kobold = g.cat.monster_id("KOBOLD").unwrap();
+    g.make_monster(kobold, at(2, 1), MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true }).unwrap();
+    g.update_vision();
+    submit(&mut g, Command::Pray);
+    let out = choose(&mut g, Choice::Yes).unwrap();
+    assert!(!said(&out, "You are unharmed."), "{:?}", messages(&out));
+    assert!(!said(&out, "shimmering light"), "{:?}", messages(&out));
+    assert!(g.hero().hp < 8 || g.is_over(), "hp {} {:?}", g.hero().hp, messages(&out));
+}
+
+#[test]
+fn successful_prayer_makes_monsters_pull_back() {
+    let mut g = arena("Valkyrie", &["-----", "|...|", "|.@.|", "|...|", "-----"]);
+    g.w.hero.hp = 1;
+    g.w.hero.prayer_timeout = 0;
+    g.w.hero.alignment_record = 10;
+    let kobold = g.cat.monster_id("KOBOLD").unwrap();
+    g.make_monster(kobold, at(2, 1), MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true }).unwrap();
+    g.update_vision();
+    submit(&mut g, Command::Pray);
+    let out = choose(&mut g, Choice::Yes).unwrap();
+    assert!(said(&out, "shimmering light"), "{:?}", messages(&out));
+    assert!(g.message_log().iter().any(|m| m.contains("pulls back")), "{:?}", g.message_log());
+    assert!(!g.is_over());
+}
+
+#[test]
+fn temple_priest_stays_in_the_temple() {
+    let mut g = arena("Valkyrie", &["-----------", "|.........|", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    let room = add_room(&mut g, (1, 1), (9, 4), vec![]);
+    g.make_priest(room, g.hero().alignment.value());
+    let priest = g.temple_priest(room).unwrap();
+    for _ in 0..40 {
+        submit(&mut g, Command::Search);
+        let pos = g.mon(priest).expect("priest").pos;
+        assert!(g.lvl().rooms[room].contains(pos), "priest left the temple at {pos:?}");
+    }
+}
+
+#[test]
+fn temple_entry_without_the_priest_is_untended() {
+    let mut g = arena("Valkyrie", &["-----------", "|.........|", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    let room = add_room(&mut g, (1, 1), (9, 4), vec![]);
+    g.lvl_mut().rooms[room].kind = RoomKind::Temple;
+    g.make_priest(room, -1);
+    let priest = g.temple_priest(room).unwrap();
+    g.move_monster(priest, at(0, 0));
+    g.enter_temple(room);
+    let log = g.message_log();
+    assert!(!log.iter().any(|m| m.contains("Pilgrim, you enter a sacred place!")), "{log:?}");
+    assert!(!log.iter().any(|m| m.contains("intones:")), "{log:?}");
+}
+
+#[test]
+fn unseen_temple_priest_is_a_nearby_voice() {
+    let mut g = arena("Valkyrie", &["-----------", "|.........|", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    let room = add_room(&mut g, (1, 1), (9, 4), vec![]);
+    g.make_priest(room, g.hero().alignment.value());
+    g.w.hero.props.add_timeout(nethack_content::Property::Blinded, 20);
+    g.update_vision();
+    g.enter_temple(room);
+    assert!(g.message_log().iter().any(|m| m == "A nearby voice intones:"), "{:?}", g.message_log());
+}
+
+#[test]
+fn chatting_a_priest_outside_the_temple_angers_them() {
+    let mut g = arena("Valkyrie", &["-----------", "|.........|", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    let room = add_room(&mut g, (1, 1), (9, 4), vec![]);
+    g.make_priest(room, g.hero().alignment.value());
+    let priest = g.temple_priest(room).unwrap();
+    let outside = at(0, 0);
+    g.move_monster(priest, outside);
+    let spot = g.free_spot_near(outside).unwrap();
+    g.w.hero.pos = spot;
+    g.give_hero_gold(80);
+    g.update_vision();
+    let dir = spot.dir_to(outside).unwrap();
+    let out = submit(&mut g, Command::Chat(Some(dir)));
+    assert!(!said(&out, "Donate"), "{:?}", messages(&out));
+    assert!(!said(&out, "contribution"), "{:?}", messages(&out));
+    assert!(messages(&out).iter().any(|m| m.contains("Thou wouldst have words") || m.contains("Talk?  Here is what") || m.contains("speak no longer")), "{:?}", messages(&out));
+    assert!(!g.mon(priest).unwrap().peaceful);
+}
+
+#[test]
+fn priest_donation_asks_how_much_and_can_be_refused() {
+    let mut g = arena("Valkyrie", &["-----------", "|.........|", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    let room = add_room(&mut g, (1, 1), (9, 4), vec![]);
+    g.make_priest(room, g.hero().alignment.value());
+    let priest = g.temple_priest(room).unwrap();
+    let spot = g.free_spot_near(g.mon(priest).unwrap().pos).unwrap();
+    g.w.hero.pos = spot;
+    g.give_hero_gold(80);
+    g.update_vision();
+    let dir = spot.dir_to(g.mon(priest).unwrap().pos).unwrap();
+    let out = submit(&mut g, Command::Chat(Some(dir)));
+    assert!(said(&out, "asks you for a contribution for the temple."), "{:?}", messages(&out));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("How much will you offer")), "{:?}", out.state);
+    let out = choose(&mut g, Choice::Text("0".into())).unwrap();
+    assert!(said(&out, "You refuse."), "{:?}", messages(&out));
+    assert!(said(&out, "Thou shalt regret thine action!"), "{:?}", messages(&out));
+}
+
+#[test]
+fn paying_with_no_gold_says_so() {
+    let (mut g, _) = shop_game();
+    let inside = at(1, 1);
+    let k = g.kind_of("DAGGER");
+    let d = g.make_object(k, false);
+    g.place_here(d, inside);
+    g.w.hero.pos = inside;
+    submit(&mut g, Command::PickUp(Some(vec![d])));
+    let out = submit(&mut g, Command::Pay);
+    assert!(said(&out, "You have no gold or credit."), "{:?}", messages(&out));
+    assert!(!said(&out, "Itemized billing?"), "{:?}", messages(&out));
+    assert!(!said(&out, "Thank you for shopping"), "{:?}", messages(&out));
+}
+
+#[test]
+fn unpaid_food_bill_says_for_it() {
+    let (mut g, keeper) = shop_game();
+    let inside = at(1, 1);
+    let k = g.kind_of("FOOD_RATION");
+    let food = g.make_object(k, false);
+    g.place_here(food, inside);
+    g.w.hero.pos = inside;
+    submit(&mut g, Command::PickUp(Some(vec![food])));
+    let held = *g.hero().inventory.iter().find(|o| g.is_kind(**o, "FOOD_RATION") && g.obj(**o).is_some_and(|x| x.unpaid)).unwrap();
+    submit(&mut g, Command::Eat(Some(held)));
+    for _ in 0..20 {
+        if g.w.occupation.is_none() {
+            break;
+        }
+        submit(&mut g, Command::Rest);
+    }
+    let name = g.keeper_name(keeper);
+    assert!(g.message_log().iter().any(|m| m.contains(&format!("You owe {name}")) && m.contains("for it!")), "{:?}", g.message_log());
+}
+
+#[test]
+fn chat_price_quote_omits_for_sale() {
+    let (mut g, _) = shop_game();
+    let inside = at(2, 2);
+    g.w.hero.pos = inside;
+    let k = g.kind_of("DAGGER");
+    let d = g.make_object(k, false);
+    for x in g.lvl().objects_at(inside).to_vec() {
+        g.detach_object(x);
+    }
+    g.place_here(d, inside);
+    g.update_vision();
+    let out = submit(&mut g, Command::Chat(None));
+    assert!(said(&out, "price"), "{:?}", messages(&out));
+    assert!(!said(&out, "for sale"), "{:?}", messages(&out));
+}
+
+#[test]
+fn shop_thank_you_is_quoted_and_only_after_paying() {
+    let (mut g, keeper) = shop_game();
+    g.give_hero_gold(5000);
+    let inside = at(1, 1);
+    let k = g.kind_of("DAGGER");
+    let d = g.make_object(k, false);
+    g.place_here(d, inside);
+    g.w.hero.pos = inside;
+    submit(&mut g, Command::PickUp(Some(vec![d])));
+    let out = submit(&mut g, Command::Pay);
+    let name = g.keeper_name(keeper);
+    assert!(said(&out, &format!("\"Thank you for shopping in {name}'s general store!\"")), "{:?}", messages(&out));
+}

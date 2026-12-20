@@ -298,6 +298,7 @@ impl Game {
                     t = if old > 1 { old - 1 } else { 1 };
                 }
                 self.make_sick(t, true, crate::hero::SICK_VOMITABLE);
+                self.set_sick_cause(format!("rotted {corpse_name}"));
                 self.msg("(It must have died too long ago to be safe to eat.)");
             }
             self.consume_food(food);

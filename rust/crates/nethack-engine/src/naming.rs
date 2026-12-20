@@ -147,7 +147,11 @@ impl Game {
                 if known && seen {
                     format!("scroll of {actual}")
                 } else if let (true, Some(d)) = (seen, &desc) {
-                    format!("scroll labeled {d}{}", called.clone().unwrap_or_default())
+                    if def.magic {
+                        format!("scroll labeled {d}{}", called.clone().unwrap_or_default())
+                    } else {
+                        format!("{d} scroll{}", called.clone().unwrap_or_default())
+                    }
                 } else {
                     "scroll".into()
                 }

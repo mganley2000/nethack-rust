@@ -67,8 +67,14 @@ impl Game {
                     self.msg("You feel cured.  What a relief!");
                 }
                 self.w.hero.props.set_timeout(Property::Sick, 0);
+                self.w.hero.sick_cause = None;
             }
         }
+    }
+
+    /// Record the delayed sickness killer (`make_sick()` `cause`).
+    pub(crate) fn set_sick_cause(&mut self, cause: impl Into<String>) {
+        self.w.hero.sick_cause = Some(cause.into());
     }
 
     /// `sickness_dialogue()`.
@@ -151,7 +157,12 @@ impl Game {
                     return;
                 }
                 self.msg("You die from your illness.");
-                self.hero_dies("died of illness", EndKind::Died);
+                let cause = match self.w.hero.sick_cause.clone() {
+                    Some(name) if !name.is_empty() => format!("poisoned by {}", crate::naming::an(&name)),
+                    _ => "died of illness".into(),
+                };
+                self.w.hero.sick_cause = None;
+                self.hero_dies(&cause, EndKind::Died);
             }
             _ if still => {}
             Property::Blinded => self.msg("You can see again."),

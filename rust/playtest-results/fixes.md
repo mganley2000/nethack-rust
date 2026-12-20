@@ -2,7 +2,7 @@
 
 Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
 
-The workspace is green at 366 tests (350 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
+The workspace is green at 382 tests (366 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
 
 ## Fixed
 
@@ -38,6 +38,11 @@ The workspace is green at 366 tests (350 in the engine); `tests/playtest_fixes.r
 | Polymorph | `breakarm()` uses `bigmonst` (`msize >= MZ_LARGE`), so stone golem and ogre clasp-drop the cloak like python and hill giant. `sliparm` is unchanged. | |
 | Shops | Walk-out robbery is silent after the stole line (`rob_shop` → `hot_pursuit`); `%s gets angry!` is `make_angry_shk`. `p` when the keeper is visible but not adjacent: `%s is not near enough to receive your payment.` | |
 | Wands | Hostile wand of polymorph is silent when `newcham` picks the same species (`The grid bug turns into a grid bug!` no longer prints). | |
+| Priests | `pri_move` mills around the altar and stays in the temple. `findpriest` requires the priest in the room; an untended shrine uses the eerie/watched/shiver lines. Unseen priests intone as `A nearby voice`. `#chat` outside the temple (or while hostile) angers them. Donations use `bribe()`: `How much will you offer (suggested: N or M)?`, and refusing prints `You refuse.` / `Thou shalt regret thine action!`. | |
+| Prayer | Only a successful prayer (`p_type == 3`, not in Gehennom) grants invulnerability. Hits then print `%s starts to attack you, but pulls back.` A too-soon or failed prayer takes damage. | |
+| Shops | `p` with no gold or credit prints `You have no gold or credit.` Insufficient funds uses vanilla gold wording and stops. The thank-you line is quoted and only after a payment. Using up unpaid goods: `You owe <shk> N zorkmids for it!`. `#chat` price quotes use `doname()`, without `(for sale, ...)`. | |
+| Messages | Food-poisoning death is `poisoned by a rotted <monster> corpse`. Fruit juice / see invisible taste as `slime mold juice` (or the hallucination beverage line). Object detection: `You detect the presence of objects.` Blank paper: `unlabeled scroll`. | |
+| Headless player | `--json` look (`:`) emits a JSON snapshot whose messages are the look lines, so a JSON driver does not stall. | |
 
 ## Not bugs (vanilla does the same)
 
@@ -54,9 +59,9 @@ The workspace is green at 366 tests (350 in the engine); `tests/playtest_fixes.r
 ## Still open
 
 - Lanes still not reached in play: Sokoban, Quest portal/home, Medusa, Castle/drawbridge, Gehennom/endgame.
-- Round 4 reached Oracle (Wizard 76 walked there), Mine Town, and bones load (`getbones` 1-in-3). Same-level teleport control, large-humanoid `breakarm`, shop robbery/`p`, and same-species wand poly are fixed above.
+- Round 5 reached Oracle by walking (bones write/load on Doom 5) and Mine Town temple plus tag-T bones. The confused named levelport never ran: Wizard 76 has teleport control and an uncursed teleport scroll, but no starting confusion or booze.
 - Round 4 odd, not in this pass: a potion diluted twice to water can inventory as `an uncursed potion` (appearance lost).
-- Starting kits never include a cursed teleport scroll, so a controlled *levelport* skip still needs a curse from play (fountain luck, and so on). Same-level control with the seed-76 uncursed scroll now asks for a square.
+- Starting kits never include a cursed teleport scroll. A controlled *levelport* skip needs confusion (or a curse from play) plus teleport control. Same-level control with the seed-76 uncursed scroll asks for a square.
 
 ## Replays
 

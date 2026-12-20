@@ -255,7 +255,7 @@ impl Game {
                 if !self.detect_objects(|_, _| true) {
                     self.msg("You have a strange feeling for a moment, then it passes.");
                 } else {
-                    self.msg("You sense the presence of objects.");
+                    self.msg("You detect the presence of objects.");
                 }
             }
             "CLAIRVOYANCE" => {
