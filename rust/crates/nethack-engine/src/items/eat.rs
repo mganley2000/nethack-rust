@@ -86,7 +86,7 @@ impl Game {
             return Act::Took;
         }
         // `turns_left` counts the bites still to take, this one included.
-        self.w.occupation = Some(Occupation { kind: OccupationKind::Eating { food, total, can_choke }, turns_left: delay });
+        self.w.occupation = Some(Occupation { kind: OccupationKind::Eating { food, total, can_choke, full_warned: false }, turns_left: delay });
         if self.eat_bite(food, delay <= 1) {
             self.w.occupation = None;
         } else if let Some(occ) = self.w.occupation.as_mut() {
@@ -98,7 +98,7 @@ impl Game {
     /// One turn of eating. Returns true when the meal is over.
     pub(crate) fn eat_bite(&mut self, food: ObjectId, last: bool) -> bool {
         let Some(occ) = self.w.occupation.clone() else { return true };
-        let OccupationKind::Eating { total, can_choke, .. } = occ.kind else { return true };
+        let OccupationKind::Eating { total, can_choke, full_warned, .. } = occ.kind else { return true };
         let eaten = self.obj(food).map_or(total, |o| o.eaten);
         let left = (total - eaten).max(0);
         let bite = if last { left } else { (left / occ.turns_left.max(1)).max(1).min(left) };
@@ -107,14 +107,16 @@ impl Game {
         }
         self.w.hero.nutrition += bite;
         let multi_bite = occ.turns_left > 1 && !last;
-        if can_choke && multi_bite && self.w.hero.nutrition >= 1500 {
-            // Vanilla asks "Continue eating?" here; this is its default answer.
+        if self.w.hero.nutrition >= 1500 && !full_warned && !self.hero_has(Property::Hunger) {
             self.msg("You're having a hard time getting all of it down.");
-            self.w.occupation = None;
-            if self.obj(food).is_some_and(|o| o.loc == ObjLoc::Limbo) {
-                self.give_hero(food);
+            if let Some(Occupation { kind: OccupationKind::Eating { full_warned, .. }, .. }) = self.w.occupation.as_mut() {
+                *full_warned = true;
             }
-            return true;
+            if can_choke && multi_bite {
+                let prompt = crate::command::Prompt { text: "Continue eating?".into(), kind: crate::command::PromptKind::YesNo };
+                self.ask(prompt, crate::asks::PendingEffect::ContinueEating { food, resume: false });
+                return false;
+            }
         }
         if can_choke && self.w.hero.nutrition >= 2000 {
             self.choke(food);
@@ -274,15 +276,29 @@ impl Game {
         }
         let sick_res = self.hero_has(Property::SickRes);
         if !no_rot && rotted > 5 {
-            self.msg("Ulch - that meat was tainted!");
+            use nethack_content::MonsterClass as C;
+            let vegetarian = matches!(def.class, C::Blob | C::Jelly | C::Fungus | C::Vortex | C::Light)
+                || (def.class == C::Elemental && def.id != "STALKER")
+                || (def.class == C::Golem && def.id != "FLESH_GOLEM" && def.id != "LEATHER_GOLEM")
+                || (def.class == C::Pudding && def.id != "BLACK_PUDDING");
+            let what = if def.class == C::Fungus {
+                "fungoid vegetation"
+            } else if vegetarian {
+                "protoplasm"
+            } else {
+                "meat"
+            };
+            self.msg(format!("Ulch - that {what} was tainted!"));
             if sick_res {
                 self.msg("It doesn't seem at all sickening, though...");
             } else {
-                self.msg("You feel deathly sick.");
-                let t = self.rng().rn1(10, 10);
-                if self.w.hero.props.timed(Property::Sick) == 0 {
-                    self.w.hero.props.set_timeout(Property::Sick, t);
+                let mut t = self.rng().rn1(10, 10);
+                let old = self.w.hero.props.timed(Property::Sick);
+                if old > 0 && t > old {
+                    t = if old > 1 { old - 1 } else { 1 };
                 }
+                self.make_sick(t, true, crate::hero::SICK_VOMITABLE);
+                self.msg("(It must have died too long ago to be safe to eat.)");
             }
             self.consume_food(food);
             return None;

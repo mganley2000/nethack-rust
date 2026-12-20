@@ -167,7 +167,7 @@ impl Game {
                     object: mem.object.clone(),
                     trap: mem.trap,
                     visible,
-                    lit: level.is_lit(p),
+                    lit: mem.terrain.is_some() && level.is_lit(p),
                     gas: visible && level.clouds.iter().any(|c| c.cells.contains(&p)),
                 });
             }
@@ -260,7 +260,6 @@ impl Game {
             (Property::Stoned, "Stone"),
             (Property::Slimed, "Slime"),
             (Property::Strangled, "Strngl"),
-            (Property::Sick, "FoodPois"),
             (Property::Blinded, "Blind"),
             (Property::Deaf, "Deaf"),
             (Property::Stunned, "Stun"),
@@ -271,6 +270,15 @@ impl Game {
         ] {
             if self.hero_has(p) {
                 conditions.push(label.to_string());
+            }
+        }
+        if self.hero_has(Property::Sick) {
+            let at = conditions.iter().position(|c| c == "Blind").unwrap_or(conditions.len());
+            if h.sick_type & crate::hero::SICK_NONVOMITABLE != 0 {
+                conditions.insert(at, "TermIll".into());
+            }
+            if h.sick_type & crate::hero::SICK_NONVOMITABLE == 0 || h.sick_type & crate::hero::SICK_VOMITABLE != 0 {
+                conditions.insert(at, "FoodPois".into());
             }
         }
         let (hp, hpmax) = h.current_hp();

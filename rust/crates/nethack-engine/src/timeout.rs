@@ -40,8 +40,56 @@ impl Game {
         self.msg(format!("Your {side}{part} {verb} in no shape for {for_what}."));
     }
 
+    /// `make_sick()`: `turns` 0 cures the `kind` of sickness.
+    pub(crate) fn make_sick(&mut self, turns: i32, talk: bool, kind: u8) {
+        let old = self.w.hero.props.timed(Property::Sick);
+        if turns > 0 {
+            if self.hero_has(Property::SickRes) {
+                return;
+            }
+            if old == 0 {
+                self.msg("You feel deathly sick.");
+            } else if talk {
+                self.msg(format!("You feel {} worse.", if turns <= old / 2 { "much" } else { "even" }));
+            }
+            self.w.hero.props.set_timeout(Property::Sick, turns);
+            self.w.hero.sick_type |= kind;
+            self.exercise(nethack_content::Attribute::Con, false);
+        } else if old > 0 && self.w.hero.sick_type & kind != 0 {
+            self.w.hero.sick_type &= !kind;
+            if self.w.hero.sick_type != 0 {
+                if talk {
+                    self.msg("You feel somewhat better.");
+                }
+                self.w.hero.props.set_timeout(Property::Sick, old * 2);
+            } else {
+                if talk {
+                    self.msg("You feel cured.  What a relief!");
+                }
+                self.w.hero.props.set_timeout(Property::Sick, 0);
+            }
+        }
+    }
+
+    /// `sickness_dialogue()`.
+    fn sickness_dialogue(&mut self) {
+        const TEXTS: [&str; 3] = ["Your illness feels worse.", "Your illness is severe.", "You are at Death's door."];
+        let j = self.w.hero.props.timed(Property::Sick);
+        let i = j / 2;
+        if i > 0 && i as usize <= TEXTS.len() && j % 2 != 0 {
+            let mut text = TEXTS[TEXTS.len() - i as usize].to_string();
+            if self.w.hero.sick_type & crate::hero::SICK_NONVOMITABLE == 0 {
+                text = text.replace("illness", "sickness");
+            }
+            self.msg(text);
+        }
+    }
+
     /// Count down every timed property once per turn.
     pub(crate) fn timeout_tick(&mut self) {
+        if self.hero_has(Property::Sick) {
+            self.sickness_dialogue();
+        }
         let mut ended = Vec::new();
         for (p, t) in self.w.hero.props.timeouts.iter_mut() {
             *t -= 1;
@@ -92,6 +140,16 @@ impl Game {
                 self.hero_dies("strangled", EndKind::Died);
             }
             Property::Sick => {
+                if self.w.hero.sick_type & crate::hero::SICK_NONVOMITABLE == 0
+                    && self.rng().rn2(100) < self.w.hero.attr(nethack_content::Attribute::Con)
+                {
+                    self.msg("You have recovered from your illness.");
+                    self.w.hero.sick_type = 0;
+                    self.exercise(nethack_content::Attribute::Con, false);
+                    let con = self.w.hero.attr_mut(nethack_content::Attribute::Con);
+                    *con = (*con - 1).max(3);
+                    return;
+                }
                 self.msg("You die from your illness.");
                 self.hero_dies("died of illness", EndKind::Died);
             }

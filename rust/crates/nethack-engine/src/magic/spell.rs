@@ -224,9 +224,16 @@ impl Game {
                 }
             }
             "CURE_SICKNESS" => {
-                if self.w.hero.props.timed(Property::Sick) > 0 {
-                    self.w.hero.props.set_timeout(Property::Sick, 0);
-                    self.msg("What a relief!");
+                let was_sick = self.w.hero.props.timed(Property::Sick) > 0;
+                let was_slimed = self.hero_has(Property::Slimed);
+                self.w.hero.props.set_timeout(Property::Sick, 0);
+                self.w.hero.sick_type = 0;
+                if was_sick || !was_slimed {
+                    self.msg(format!("You are {} ill.", if was_sick { "no longer" } else { "not" }));
+                }
+                if was_slimed {
+                    self.w.hero.props.set_timeout(Property::Slimed, 0);
+                    self.msg("The slime disappears!");
                 }
             }
             "RESTORE_ABILITY" => {

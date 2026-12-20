@@ -272,6 +272,80 @@ fn enlightenment_lists_status_and_attributes() {
 }
 
 #[test]
+fn holy_water_depends_on_alignment() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.alignment = crate::hero::Alignment::Lawful;
+    let k = g.kind_of("POT_WATER");
+    let o = g.make_object(k, false);
+    g.obj_mut(o).unwrap().buc = crate::entity::Buc::Blessed;
+    let o = g.give_hero(o);
+    let out = submit(&mut g, Command::Quaff(Some(o)));
+    assert!(said(&out, "You feel full of awe."), "{:?}", messages(&out));
+    g.w.hero.alignment = crate::hero::Alignment::Chaotic;
+    g.w.hero.hp = 500;
+    g.w.hero.hpmax = 500;
+    let o = g.make_object(k, false);
+    g.obj_mut(o).unwrap().buc = crate::entity::Buc::Blessed;
+    let o = g.give_hero(o);
+    let out = submit(&mut g, Command::Quaff(Some(o)));
+    assert!(said(&out, "This burns like acid!"), "{:?}", messages(&out));
+}
+
+#[test]
+fn food_poisoning_counts_down_and_may_pass() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.make_sick(7, true, crate::hero::SICK_VOMITABLE);
+    assert!(g.message_log().iter().any(|m| m == "You feel deathly sick."));
+    *g.w.hero.attr_mut(nethack_content::Attribute::Con) = 100;
+    for _ in 0..10 {
+        submit(&mut g, Command::Search);
+    }
+    let log = g.message_log();
+    assert!(log.iter().any(|m| m == "Your sickness feels worse." || m == "Your sickness is severe." || m == "You are at Death's door."), "{log:?}");
+    assert!(log.iter().any(|m| m == "You have recovered from your illness."), "{log:?}");
+    assert!(!g.is_over());
+}
+
+#[test]
+fn satiated_eating_asks_to_continue() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.nutrition = 1490;
+    let ration = g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, "FOOD_RATION")).unwrap();
+    let mut asked = false;
+    let out = submit(&mut g, Command::Eat(Some(ration)));
+    let mut state = out.state;
+    for _ in 0..10 {
+        if let TurnState::NeedChoice(p) = &state {
+            assert_eq!(p.text, "Continue eating?");
+            asked = true;
+            choose(&mut g, Choice::No).unwrap();
+            break;
+        }
+        state = submit(&mut g, Command::Search).state;
+    }
+    assert!(asked);
+    assert!(g.w.occupation.is_none());
+    assert!(g.message_log().iter().any(|m| m == "You're having a hard time getting all of it down."));
+}
+
+#[test]
+fn gnomes_and_dwarves_talk_like_vanilla() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let opts = |p| crate::gen::MakeOpts { peaceful: Some(p), asleep: Some(false), no_items: true, group: false, no_wait: true };
+    let k = g.cat.monster_id("DWARF").unwrap();
+    let d = g.make_monster(k, at(3, 1), opts(true)).unwrap();
+    g.update_vision();
+    let out = submit(&mut g, Command::Chat(Some(Dir::E)));
+    assert!(said(&out, "talks about mining."), "{:?}", messages(&out));
+    g.delete_monster(d, false);
+    let k = g.cat.monster_id("GNOME").unwrap();
+    g.make_monster(k, at(3, 1), opts(true)).unwrap();
+    g.update_vision();
+    let out = submit(&mut g, Command::Chat(Some(Dir::E)));
+    assert!(said(&out, "The gnome grunts."), "{:?}", messages(&out));
+}
+
+#[test]
 fn the_welcome_uses_the_role_greeting() {
     let (_, out) = start(1, "Valkyrie", "human");
     assert!(said(&out, "Velkommen Agent, welcome to NetHack!  You are a neutral human Valkyrie."), "{:?}", messages(&out));

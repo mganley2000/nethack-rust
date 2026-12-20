@@ -229,8 +229,8 @@ impl Game {
                     let sick = self.w.hero.props.timed(Property::Sick);
                     let con = self.w.hero.attr(Attribute::Con);
                     let t = if sick > 0 { sick / 3 + 1 } else { self.rng().rn1(con, 20) };
-                    self.w.hero.props.set_timeout(Property::Sick, t);
                     self.msg("You feel very sick.");
+                    self.make_sick(t, true, crate::hero::SICK_NONVOMITABLE);
                 }
             }
             DamageType::Stick if !m.cancelled && self.w.hero.held_by.is_none() => self.set_ustuck(id),

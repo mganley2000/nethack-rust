@@ -273,7 +273,14 @@ pub struct Hero {
     /// Which legs are wounded (`EWounded_legs`): [`LEFT_LEG`], [`RIGHT_LEG`], or both.
     #[serde(default)]
     pub wounded_legs: u8,
+    /// What the hero is sick from (`u.usick_type`): [`SICK_VOMITABLE`],
+    /// [`SICK_NONVOMITABLE`], or both.
+    #[serde(default)]
+    pub sick_type: u8,
 }
+
+pub const SICK_VOMITABLE: u8 = 1;
+pub const SICK_NONVOMITABLE: u8 = 2;
 
 pub const LEFT_LEG: u8 = 1;
 pub const RIGHT_LEG: u8 = 2;

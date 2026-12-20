@@ -105,9 +105,10 @@ impl Game {
         if buc == Buc::Cursed {
             match self.rng().rn2(6) {
                 0 => {
-                    let t = self.rng().rnd(100);
-                    self.w.hero.props.add_timeout(Property::Sick, t);
-                    self.msg("You feel deathly sick.");
+                    let sick = self.w.hero.props.timed(Property::Sick);
+                    let con = self.w.hero.attr(Attribute::Con);
+                    let t = if sick > 0 { sick / 3 + 1 } else { self.rng().rn1(con, 20) };
+                    self.make_sick(t, true, crate::hero::SICK_NONVOMITABLE);
                 }
                 1 => {
                     let t = self.rng().rnd(100);

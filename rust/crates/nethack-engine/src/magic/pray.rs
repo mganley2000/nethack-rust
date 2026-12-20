@@ -293,8 +293,8 @@ impl Game {
                 self.rescued_from_lava();
             }
             Trouble::Sick => {
-                props.set_timeout(Property::Sick, 0);
                 self.msg("You feel better.");
+                self.make_sick(0, false, crate::hero::SICK_VOMITABLE | crate::hero::SICK_NONVOMITABLE);
             }
             Trouble::Starving | Trouble::Hungry => {
                 self.w.hero.nutrition = 900;

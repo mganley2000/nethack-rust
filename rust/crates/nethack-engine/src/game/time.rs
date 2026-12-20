@@ -41,6 +41,9 @@ impl Game {
                     }
                     self.continue_occupation();
                     self.w.hero.movement -= NORMAL_SPEED;
+                    if let Some((_, crate::asks::PendingEffect::ContinueEating { resume, .. })) = self.deferred.as_mut() {
+                        *resume = true;
+                    }
                     if self.deferred.is_some() {
                         return;
                     }

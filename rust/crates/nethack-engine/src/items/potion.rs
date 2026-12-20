@@ -38,9 +38,45 @@ impl Game {
         let cursed = o.buc == Buc::Cursed;
         let props = |g: &mut Game, p: Property, t: i32| g.w.hero.props.add_timeout(p, t);
         match id.as_str() {
-            "POT_WATER" => {
+            "POT_WATER" if !blessed && !cursed => {
                 self.msg("This tastes like water.");
                 self.w.hero.nutrition += self.rng().rnd(10);
+                return false;
+            }
+            "POT_WATER" => {
+                let form = self.hero_species();
+                let fd = self.cat.monster(form);
+                let hates = fd.has(nethack_content::MonFlag::Undead) || fd.has(nethack_content::MonFlag::Demon);
+                let half = |g: &Game, d: i32| if g.hero_has(Property::HalfPhdam) { (d + 1) / 2 } else { d };
+                if hates || self.w.hero.alignment == crate::hero::Alignment::Chaotic {
+                    if blessed {
+                        self.msg("This burns like acid!");
+                        self.exercise(Attribute::Con, false);
+                        let d = self.rng().d(2, 6);
+                        let d = half(self, d);
+                        self.hurt_hero_as(d, "killed by a potion of holy water");
+                    } else {
+                        self.msg("You feel quite proud of yourself.");
+                        let d = self.rng().d(2, 6);
+                        self.heal_hero(d, 0, false, false);
+                        self.exercise(Attribute::Con, true);
+                    }
+                } else if blessed {
+                    self.msg("You feel full of awe.");
+                    self.make_sick(0, true, crate::hero::SICK_VOMITABLE | crate::hero::SICK_NONVOMITABLE);
+                    self.exercise(Attribute::Wis, true);
+                    self.exercise(Attribute::Con, true);
+                } else {
+                    if self.w.hero.alignment == crate::hero::Alignment::Lawful {
+                        self.msg("This burns like acid!");
+                        let d = self.rng().d(2, 6);
+                        let d = half(self, d);
+                        self.hurt_hero_as(d, "killed by a potion of unholy water");
+                    } else {
+                        self.msg("You feel full of dread.");
+                    }
+                    self.exercise(Attribute::Con, false);
+                }
                 return false;
             }
             "POT_FRUIT_JUICE" | "POT_SEE_INVISIBLE" => {

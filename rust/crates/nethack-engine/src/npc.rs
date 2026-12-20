@@ -42,8 +42,20 @@ impl Game {
     fn monster_noise(&mut self, m: MonsterId) {
         let Some(mon) = self.mon(m).cloned() else { return };
         let name = capitalize(&self.mon_nam(m));
-        let sound = self.cat.monster(mon.kind).sound.clone();
+        let mut sound = self.cat.monster(mon.kind).sound.clone();
         let hostile = !mon.peaceful && !mon.is_tame();
+        let def = self.cat.monster(mon.kind).clone();
+        let races = [MonFlag::Human, MonFlag::Elf, MonFlag::Dwarf, MonFlag::Gnome, MonFlag::Orc];
+        let form = self.cat.monster(self.hero_species()).clone();
+        let own = self.cat.monster_id(&self.cat.races[self.w.hero.race].monster).map(|k| self.cat.monster(k).clone());
+        let same_race = |other: &nethack_content::MonsterDef| races.iter().any(|r| def.has(*r) && other.has(*r));
+        if sound == "MS_ORC" && (same_race(&form) || own.as_ref().is_some_and(same_race) || self.hero_has(Property::Halluc)) {
+            sound = "MS_HUMANOID".into();
+        }
+        if sound == "MS_HUMANOID" && !hostile {
+            self.peaceful_humanoid_talk(m);
+            return;
+        }
         match sound.as_str() {
             "MS_BRIBE" if mon.peaceful && !mon.is_tame() => {
                 self.demon_talk(m);
@@ -95,16 +107,82 @@ impl Game {
             "MS_HOWL" => "howls.",
             "MS_MOO" => "moos.",
             "MS_SILENT" => "does not respond.",
-            "MS_HUMANOID" | "MS_DWARF" | "MS_ORC" | "MS_LEADER" | "MS_GUARDIAN" => {
-                if hostile { "threatens you." } else { "talks about spelunking." }
+            "MS_ORC" => "grunts.",
+            "MS_HUMANOID" | "MS_DWARF" | "MS_LEADER" | "MS_GUARDIAN" => "threatens you.",
+            "MS_SOLDIER" => {
+                const FOE: [&str; 3] = ["Resistance is useless!", "You're dog meat!", "Surrender!"];
+                const PAX: [&str; 3] =
+                    ["What lousy pay we're getting here!", "The food's not fit for Orcs!", "My feet hurt, I've been on them all day!"];
+                let i = self.rng().rn2(3) as usize;
+                self.msg(format!("\"{}\"", if mon.peaceful { PAX[i] } else { FOE[i] }));
+                return;
             }
-            "MS_SOLDIER" | "MS_ARREST" => {
-                self.msg(format!("{name} says: \"Resistance is useless!\""));
+            "MS_ARREST" => {
+                if mon.peaceful {
+                    let sir = if self.hero_gender() == crate::hero::Gender::Female { "Ma'am" } else { "Sir" };
+                    self.msg(format!("\"Just the facts, {sir}.\""));
+                } else {
+                    const ARREST: [&str; 3] = ["Anything you say can be used against you.", "You're under arrest!", "Stop in the name of the Law!"];
+                    let i = self.rng().rn2(3) as usize;
+                    self.msg(format!("\"{}\"", ARREST[i]));
+                }
                 return;
             }
             _ => "doesn't seem to notice you.",
         };
         self.msg(format!("{name} {text}"));
+    }
+
+    /// `domonnoise()` for a peaceful `MS_HUMANOID`.
+    fn peaceful_humanoid_talk(&mut self, m: MonsterId) {
+        let Some(mon) = self.mon(m).cloned() else { return };
+        let def = self.cat.monster(mon.kind).clone();
+        let name = capitalize(&self.mon_nam(m));
+        let say = |g: &mut Game, text: &str| g.msg(format!("\"{text}\""));
+        if mon.flee > 0 {
+            self.msg(format!("{name} wants nothing to do with you."));
+        } else if mon.hp < mon.hpmax / 4 {
+            self.msg(format!("{name} moans."));
+        } else if mon.confused || mon.stunned {
+            let t = if self.rng().rn2(3) == 0 { "Huh?" } else if self.rng().rn2(2) != 0 { "What?" } else { "Eh?" };
+            say(self, t);
+        } else if mon.blinded > 0 {
+            say(self, "I can't see!");
+        } else if mon.trapped.is_some() {
+            if let Some(t) = self.lvl_mut().trap_at_mut(mon.pos) {
+                t.seen = true;
+            }
+            say(self, "I'm trapped!");
+        } else if mon.hp < mon.hpmax / 2 {
+            self.msg(format!("{name} asks for a potion of healing."));
+        } else if mon.is_tame() && mon.minion_align.is_none() && self.w.turn > mon.pet_food_turn {
+            say(self, "I'm hungry.");
+        } else if def.has(MonFlag::Elf) {
+            self.msg(format!("{name} curses orcs."));
+        } else if def.has(MonFlag::Dwarf) {
+            self.msg(format!("{name} talks about mining."));
+        } else if def.has(MonFlag::Magic) {
+            self.msg(format!("{name} talks about spellcraft."));
+        } else if def.class == nethack_content::MonsterClass::Centaur {
+            self.msg(format!("{name} discusses hunting."));
+        } else if def.has(MonFlag::Gnome) {
+            let plan = if self.hero_has(Property::Halluc) { self.rng().rn2(4) } else { 0 };
+            match plan {
+                1 => say(self, "Phase one, collect underpants."),
+                3 => say(self, "Phase three, profit!"),
+                _ => say(self, "Many enter the dungeon, and few return to the sunlit lands."),
+            }
+        } else {
+            match def.id.as_str() {
+                "HOBBIT" => {
+                    let hurt = mon.hp < mon.hpmax && (mon.hpmax <= 10 || mon.hp <= mon.hpmax - 10);
+                    self.msg(format!("{name} {}", if hurt { "complains about unpleasant dungeon conditions." } else { "asks you about the One Ring." }));
+                }
+                "ARCHEOLOGIST" => self.msg(format!("{name} describes a recent article in \"Spelunker Today\" magazine.")),
+                "TOURIST" => say(self, "Aloha."),
+                _ => self.msg(format!("{name} discusses dungeon exploration.")),
+            }
+        }
     }
 
     // ----- temples -----

@@ -57,6 +57,13 @@ pub enum PendingEffect {
     Bribe { demon: crate::ids::MonsterId, demand: i64 },
     /// What to write on `paper` with the magic marker `pen`.
     Write { pen: ObjectId, paper: ObjectId },
+    /// "Continue eating?" when already satiated; `resume` when asked
+    /// from a later bite, so the meal goes on once answered.
+    ContinueEating {
+        food: ObjectId,
+        #[serde(default)]
+        resume: bool,
+    },
 }
 
 fn text_prompt(text: &str) -> Prompt {
@@ -276,6 +283,18 @@ impl Game {
             },
             PendingEffect::Bribe { demon, demand } => self.answer_bribe(demon, demand, text),
             PendingEffect::Write { pen, paper } => self.finish_writing(pen, paper, text),
+            PendingEffect::ContinueEating { food, resume } => {
+                if answer == Some(Choice::Yes) {
+                    if resume {
+                        self.run_until_hero_ready();
+                    }
+                } else {
+                    self.w.occupation = None;
+                    if self.obj(food).is_some_and(|o| o.loc == crate::entity::ObjLoc::Limbo) {
+                        self.give_hero(food);
+                    }
+                }
+            }
         }
     }
 

@@ -56,7 +56,8 @@ impl Game {
             h.props.set_timeout(Property::Blinded, 0);
         }
         if cure_sick {
-            h.props.set_timeout(Property::Sick, 0);
+            h.props.set_timeout(Property::Vomiting, 0);
+            self.make_sick(0, true, crate::hero::SICK_VOMITABLE | crate::hero::SICK_NONVOMITABLE);
         }
     }
 

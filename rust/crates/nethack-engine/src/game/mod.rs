@@ -188,7 +188,14 @@ pub struct Occupation {
 pub enum OccupationKind {
     /// `total` nutrition for the whole meal; `can_choke`: the hero was
     /// satiated when the meal began.
-    Eating { food: ObjectId, total: i32, can_choke: bool },
+    Eating {
+        food: ObjectId,
+        total: i32,
+        can_choke: bool,
+        /// "You're having a hard time getting all of it down." was said.
+        #[serde(default)]
+        full_warned: bool,
+    },
     Wearing { item: ObjectId },
     TakingOff { item: ObjectId },
     /// `effort` reaches 100 for rock or 250 for a hole (`dig()`).
