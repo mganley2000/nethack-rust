@@ -572,7 +572,7 @@ impl Game {
                     Some(dest) if !self.lvl().flags.hard_floor && !self.lvl().terrain(self.w.hero.pos).is_door() => {
                         self.msg("You dig a hole through the floor.");
                         self.msg("You fall through...");
-                        self.change_level(dest, Arrival::Random);
+                        self.change_level(dest, Arrival::Falling);
                     }
                     _ => self.msg("The floor here is too hard to dig in."),
                 }

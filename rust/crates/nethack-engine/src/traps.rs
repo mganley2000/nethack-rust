@@ -238,7 +238,7 @@ impl Game {
                     self.msg("You fall through a hole!");
                 }
                 self.msg("You fall through...");
-                self.change_level(dest, Arrival::Random);
+                self.change_level(dest, Arrival::Falling);
             }
             TrapKind::Teleport => {
                 let once = self.lvl().trap_at(self.w.hero.pos).is_some_and(|t| t.once);

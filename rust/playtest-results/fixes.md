@@ -2,7 +2,7 @@
 
 Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
 
-The workspace is green at 335 tests (319 in the engine); `tests/playtest_fixes.rs` holds the regression tests for this round.
+The workspace is green at 338 tests (322 in the engine); `tests/playtest_fixes.rs` holds the regression tests for this round.
 
 ## Fixed
 
@@ -25,6 +25,8 @@ The workspace is green at 335 tests (319 in the engine); `tests/playtest_fixes.r
 | Traps | A squeaky board's pitch is rolled when the trap is made, preferring an unused note. | |
 | Enlightenment | The Miscellaneous section reports total elapsed playing time. | |
 | Weapons | Alternate-weapon slot (`uswapwep`): starting kits ready a secondary, `x` / `#swap` exchanges it with the primary, wielding the alternate swaps, inventory shows “alternate weapon; not wielded”. | |
+| Falling | Trap doors, holes, and digging through the floor use `Arrival::Falling`: `d(max(dist, 1), 6)` HP (`Maybe_Half_Phys`), killer “falling down a mine shaft”, matching `do_fall_dmg` / `goto_level(..., falling=TRUE)`. | |
+| Levelport | Uncontrolled `level_tele()` prints `You materialize on a different level!` after the hop (vanilla `schedule_goto` post_msg when verbose). | |
 
 ## Not bugs (vanilla does the same)
 
@@ -38,8 +40,10 @@ The workspace is green at 335 tests (319 in the engine); `tests/playtest_fixes.r
 
 ## Still open
 
-- Lanes not reached last round: Sokoban, Quest, Castle, Gehennom, endgame, robbery and Kops, bones, polymorph effects.
+- Lanes still not reached in play: Sokoban, Quest, Oracle, Medusa, Castle/drawbridge, Gehennom/endgame, robbery and Kops, bones, a successful polymorph (starting poly wands were uncharged in round 1).
 
 ## Replays
 
 Agent 1's four scripts and agent 6's imported-Monk script were replayed on the fixed build (`_replay/`, not committed). None panicked. The paths differ from the first round because starting kits now consume vanilla's random rolls. One replay zapped the now-charged wand of cold at a wall, and the bounced bolt killed the 11 HP Wizard, as vanilla would.
+
+Agent 7 (round 2, Castle lane) seed 21: two downward digging zaps now drop HP 12→9 then 9→3. Seed 71: confused teleport scroll prints `You materialize on a different level!` and lands on Dlvl 3 at full HP.

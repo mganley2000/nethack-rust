@@ -1,7 +1,7 @@
 //! Walking, doors, boulders, searching, and stairs (`src/hack.c`,
 //! `src/lock.c`, `src/do.c`, `src/detect.c`).
 
-use nethack_content::Attribute;
+use nethack_content::{Attribute, Property};
 
 use crate::command::EndKind;
 use crate::event::GameEvent;
@@ -16,8 +16,12 @@ pub(crate) enum Arrival {
     /// By stairs from `from`, climbing up if `up`.
     Stairs { from: LevelKey, up: bool },
     Portal { from: LevelKey },
-    /// Falling, level teleport: anywhere free.
+    /// Level teleport, cursed gain-level, and other non-stair arrivals:
+    /// anywhere free. No fall damage.
     Random,
+    /// Trap door, hole, or digging through the floor (`falling` in
+    /// `goto_level()`): anywhere free, then `d(dist, 6)` HP.
+    Falling,
 }
 
 impl Game {
@@ -539,7 +543,7 @@ impl Game {
                     None => self.random_arrival_from(dest, from),
                 }
             }
-            Arrival::Random => self.random_arrival_from(dest, from),
+            Arrival::Random | Arrival::Falling => self.random_arrival_from(dest, from),
         };
         self.w.hero.level = dest;
         self.w.hero.pos = pos;
@@ -588,6 +592,16 @@ impl Game {
         self.w.deepest = self.w.deepest.max(self.depth());
         self.update_vision();
         self.endgame_arrival(from, first_visit);
+        if how == Arrival::Falling {
+            // `do_fall_dmg` in `goto_level()`: `d(max(dist, 1), 6)` then
+            // `Maybe_Half_Phys`, killer "falling down a mine shaft".
+            let dist = (self.w.dungeon.depth(dest) - self.w.dungeon.depth(from)).max(1);
+            let mut dmg = self.rng().d(dist, 6);
+            if self.hero_has(Property::HalfPhdam) {
+                dmg = (dmg + 1) / 2;
+            }
+            self.hurt_hero(dmg, "falling down a mine shaft");
+        }
     }
 
     /// `goto_level()` refusing a hero with the Amulet who climbs out of

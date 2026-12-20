@@ -1,71 +1,71 @@
-# Agent 7 — Saves, bones, and the vanilla importer
+# Agent 7 — Castle, drawbridge, Gehennom (round 2)
 
-Lane: save/load, determinism, death/bones, and `--import` of a vanilla exportascii save. All runs used `nethack-headless` from `C:\repos\NetHack-1\rust`. No engine, CLI, or content files were edited.
+Lane: late game only with a skip. Goal was to enter the Castle, open the drawbridge, and reach Gehennom. Played Wizard through `nethack-headless`. Vanilla C under `src/` is the behavior reference. No engine, CLI, or content files were edited.
 
-## 1. What was exercised
+Success criterion: actually enter Castle / drawbridge / Gehennom. Doom Dlvl 4 alone is a failed lane.
 
-**Save/load.** Seed 1, human Valkyrie `Agent7`, `--dir playtest-results/agent-7/data`. Played through turn 12 (`playtest-results/agent-7/s1`), picked up 23 gold, then `S`. Reloaded `data/save.json` in a new process (`s1-load-initial`) and compared `last.json`. Map ASCII, cell views, inventory, monsters/pet, hero position, turn, HP, Pw, AC, gold, and status all matched. Only the restore message differed. Then played more turns after load (`s1-load`) to turn 18.
+## 1. Sessions
 
-**Determinism.** Same seed 1, Valkyrie, name `Agent7`, and script `det.txt`, two fresh dirs (`det-a` / `det-b`). `transcript.log`, `last.txt`, `last.json`, and `commands.txt` were byte-identical.
+| Session | Seed / source | Role | Commands | Deepest | Ending |
+|---|---|---|---|---|---|
+| `r2-s71-smoke` | seed 71 | Wizard human | 80 | Doom Dlvl 3, T:76 | alive (smoke of the skip) |
+| `r2-s71` | seed 71 | Wizard human | 2200 cap | Doom Dlvl 6, T:765 | stuck looping `o` on a locked door |
+| `r2-s71b` | seed 71 | Wizard human | 1677 | Doom Dlvl 5, T:1850 | starved |
+| `r2-s21` | seed 21 | Wizard human | 137 | Doom Dlvl 10, T:48 | killed by a wererat |
+| `r2-s21b` | seed 21 | Wizard human | 2200 cap | Doom Dlvl 11, T:937, XL 4, HP 27 | alive, searching for downstairs |
+| `r2-import-stairs` | `agent-monk.exportascii.gz` | Monk | 500 | Doom Dlvl 2, T:361 | alive; left Dlvl 1 through a trap door |
 
-**Death and bones.** Several deaths:
+Scripts / driver logs: `playtest-results/agent-7/play_castle.py`, `r2-s71-bot.log`, `r2-s21-bot.log`, `r2-s21b-bot.log`. Transcripts: `r2-s71/`, `r2-s71b/`, `r2-s21/`, `r2-s21b/`, `r2-import-stairs/`.
 
-| Who | Seed | Depth / place | Cause | Bones file? |
-|---|---|---|---|---|
-| Bones7 | 1 | Doom Dlvl 2 | starvation (turns 1972, 2002) | no |
-| Bones7 | 1 | Doom Dlvl 2 | killed by a fox (turn 1844) | no |
-| BonesB | 2 | Gnomish Mines Dlvl 3 | killed by a gnome lady | no |
-| BonesC | 7 | Doom Dlvl 1 | killed by a newt (search runs) | no |
-| BonesC | 7 | Gnomish Mines Dlvl 3 | gnome lord / gnome wand | no |
+Skip used (not mapping Dlvl 1–3):
 
-No `bones/` directory or `bones-*-*.json` file ever appeared under the `--dir` folders. Scores were recorded in `scores.json`. After those deaths the previous `save.json` was still loadable (headless does not delete the save on `--load`).
+- Seed 71 kit: wand of opening `(0:8)`, potion of confusion, scroll of teleportation. Confused-read of the scroll levelported **Dlvl 1 → 3** on turn 4 (`r2-s71-smoke`).
+- Seed 21 kit: wand of digging `(0:8)`, spell of knock. Zapping the wand **down** (`z`, `c`, `>`) fell one Doom level per charge, **Dlvl 1 → 9** in 8 zaps (`r2-s21`).
 
-Vanilla `savebones()` refuses bones at depth ≤ 3 because `rn2(1 + (depth >> 2))` is always 0, and Mines levels are branch levels. The deaths above therefore do not prove bones are broken; they also never reached a Doom level where bones can spawn.
+**Deepest point:** The Dungeons of Doom Dlvl 11 (Wizard seed 21, XL 4). **Castle / drawbridge / Gehennom: not entered.**
 
-**Import.** `--import crates/nethack-import/tests/data/agent-monk.exportascii.gz` into `import-data` (`import1`). Then ~20 commands (`import-play`), `S`, reload (`import-load-initial` / `import-load`), and a few more turns.
-
-Imported state looked coherent: lawful human Monk `Agent` the Candidate, HP 14, AC 4, Pw 5, turn 5, pet `Pepper` (little dog), robe and +2 leather gloves worn, healing potions, food, spellbook and confuse-monster spell, starting room with fountain, closed door, upstairs under the hero, hole trap visible to the east. After play and save, reload matched map, inventory, pet, turn, HP, and cells. Continued to turn 19.
-
-How far: save/load stayed on Doom Dlvl 1. Bones attempts reached Doom Dlvl 2 and Mines Dlvl 3. Import stayed on Doom Dlvl 1. No crash or hang.
+No crash, panic, or hang. Headless always exited cleanly.
 
 ## 2. Issues
 
-### wrong — eating stops without “Continue eating?”
-- Seed 2, Valkyrie `BonesB`, `playtest-results/agent-7/bones2-eat2`
-- Started eating the food ration while already well fed. Message: `You're having a hard time getting all of it down.` Eating stopped; the ration stayed in inventory; status became Satiated.
-- Vanilla `eat.c` asks `Continue eating?` here (unless paranoid eating is set). The engine comment says it uses the default answer and skips the prompt. A player never gets the choice.
+Do not re-list round-1 items from `fixes.md` unless they still happen. Stair travel lines, `The door resists!`, kick-open, and `pair of` glove names all still matched the fixes in these sessions.
 
-### note — headless `--load` leaves `save.json` in place
-- After every `--load`, `playtest-results/agent-7/data/save.json` (and the other `--dir` saves) remained.
-- The interactive client deletes the save on restore, “like vanilla.” Headless can reload the same file again, which helped this lane, but it is not vanilla save lifetime.
+### wrong — falling through a hole or trap door deals no HP damage
 
-### note — no bones file after the deaths that were reached
-- `--dir` folders `bones-data`, `bones2-data`, and `bones3-data` contain `save.json` and `scores.json` only.
-- Expected for Dlvl 1–3 and for Mines. Bones creation and bones loading were not observed.
+- Seed/role: Wizard seed 21 (`r2-s21`, `r2-s21b`); also imported Monk (`r2-import-stairs`)
+- Where: `r2-s21/transcript.log` — eight downward zaps of a wand of digging. Each prints `You dig a hole through the floor.` / `You fall through...` and the hero arrives on the next Doom level at **HP 12(12)** every time (T:1 Dlvl 1 → T:9 Dlvl 9, still 12 HP). Same run later died to a wererat at HP -5, so HP is not stuck. Imported Monk: `A trap door opens up under you!` / `You fall through...` at T:159–160, still **HP 14(14)** on Dlvl 2.
+- Expected (vanilla `src/dig.c` `digactualhole()` then `goto_level(..., falling=TRUE)` in `src/do.c`): messages match, but `do_fall_dmg` then `losehp(d(max(dist, 1), 6), "falling down a mine shaft", KILLED_BY)` — 1d6 per level fallen. An XL 1 Wizard with 12 HP cannot survive eight unhealed falls. Trap doors use the same falling path.
+- Engine: `change_level(..., Arrival::Random)` in `rust/crates/nethack-engine/src/action/movement.rs` never applies that damage. `traps.rs` and `zap.rs` both fall through with `Arrival::Random`.
 
-### note — death status sometimes shows negative HP
-- Examples: `HP:-5(39)` (`bones2-fightout`), `HP:-16(37)` (`bones3-fightlord`), `HP:-4(37)` (`descend-14`).
-- Game over still fired. Vanilla can also show a negative `u.uhp` on the status line; recording it in case the port is supposed to clamp.
+### wrong — uncontrolled level teleport omits the arrival line
 
-### note — headless never removes a bones file after `BonesLoaded`
-- The GUI client calls `remove_bones_file` when a level is built from bones. Headless does not. Could not exercise this because no bones existed.
+- Seed/role: Wizard seed 71, `r2-s71-smoke`
+- Commands: `q` confusion potion `h`; `r` teleportation scroll `k` while Conf
+- What happened: status jumped Dlvl 1 → 3, T:3 → T:4, hero 70,16 → 40,15. Message was only `As you read the scroll, it disappears.` No arrival line.
+- Expected (vanilla `level_tele()` in `src/teleport.c`): `schedule_goto(..., flags.verbose ? "You materialize on a different level!" : NULL)`. Default verbose should print that line. (The scroll-disappears line itself is correct.)
 
 ## 3. What looked correct
 
-- New game, movement, pet swap (`You swap places with your little dog` / `Pepper`), pickup (`$ - 23 gold pieces`), inventory, stairs (`>` / `<`), open/kick doors (`This door is locked.`, `As you kick the door, it crashes open!`), search (`You find a hidden door.`, `You find a hidden passage.`).
-- `S` wrote gzipped `save.json`. `--load` printed `Restoring save file...` and restored turn, HP, map memory, inventory, gold, and pet position.
-- Save/load after a long explored game (Bones7, turn 1800, Dlvl 2) still restored.
-- Two identical seed/script runs produced identical transcripts.
-- Combat, pet attacks, hunger (`Hungry` → `Weak` → `Fainting` → starvation), prayer (`You begin praying to Odin` / `You feel much better`), and scores on death all ran.
-- Import of the gzipped vanilla Monk save succeeded; Monk kit, pet name, map features, save, and reload all lined up.
-- Eating from the floor worked when standing on the item (`What do you want to eat?` / `, - a yellow mold corpse`). Yellow mold correctly reported `Ecch - that must have been poisonous!`
+- Wizard start kits after the round-1 starting-item fix: charged wand of opening `(0:8)` / digging `(0:8)`, magic marker with ink, two distinct rings, knock or detect-food book already in the spell list.
+- Role greeting `Hello` for Wizard (vanilla `Hello()`); sex named because Wizard allows both.
+- Confused scroll of teleportation performed an uncontrolled level teleport (± nearby dungeon levels). From Dlvl 1 the dest was deeper (Dlvl 3).
+- Wand of digging downward: `You dig a hole through the floor.` / `You fall through...` and `dungeon.below()` one Doom level per charge. Pet followed (`keepdogs`). Messages match `src/dig.c`; only the HP is wrong.
+- Stairs in new games: `You descend the stairs.` on seed 71 (`r2-s71` notes). Round-1 silent stairs stay fixed.
+- Doors: `The door resists!`, `This door is locked.`, `As you kick the door, it crashes open!`, `The door opens.` Round-1 kick/open messages stay fixed.
+- Force bolt: `Choose which spell to cast` lists `a / 0 - force bolt`, then a vertical direction prompt; `The spell hits the kobold!` / `You destroy the orc zombie!`.
+- Imported Monk (`agent-monk.exportascii.gz`): kit still has `pair of leather gloves`, robe, food, confuse-monster book. Hero started on the Dlvl 1 upstairs (60,16). Walking onto a trap door **changed the dungeon level to Dlvl 2** (hero 28,13), not the round-1 warp back to the upstairs room. The downstairs-warp bug did not recur on this fall. Did not specifically stand on the remembered downstairs at 74,7 and press `>` this round.
+- Stealth ring: `P` / `e` → `e - an uncursed ring of stealth (on left hand).`
+- Hunger and starvation: seed 71b died `starvation` on Dlvl 5, T:1850, score recorded. Wizard kits still start with no food.
+- Spiked pit: `You fall into a spiked pit!` (`r2-s21b`).
+- No crash or hang across these sessions.
 
 ## 4. What I could not reach
 
-- A bones file. Needed a death on a Doom level of depth 4 or more; attempts died on Dlvl 1–2 or in the Mines first.
-- Encountering bones on a later game of the same `--dir` and level.
-- Whether a used bones file is deleted (headless vs GUI).
-- Import play beyond Dlvl 1, and import of any other vanilla save.
-- Wizard-mode or debug forcing of bones.
+- **Castle** (layout, moat, drawbridge, passtune, storerooms, tower wand of wishing). Never saw `DrawbridgeWall`, a castle `level_name`, or the premapped castle map.
+- **Gehennom / Valley of the Dead** / invocation / Sanctum / Planes / Astral / ascension.
+- **Medusa** (would sit a few levels above Castle).
+- **Quest** (not this lane; XL never reached 14).
+- Drawbridge open via wand of opening or knock: seed 71 still had opening `(0:8)` at the locked-door stall; seed 21 had knock in the spell list the whole time. Neither was used on a drawbridge.
+- Wishing (no starting wand of wishing in seeds 1–120; Castle chest not reached).
 
-Scripts, transcripts, saves, and scores are under `playtest-results/agent-7/`.
+The skip got the lane past the round-1 “stuck on Dlvl 4” failure (Dlvl 9 in 8 digging zaps, Dlvl 11 with combat), but an XL 1–4 Wizard still died or stalled in the mid-dungeon before the Castle depth (~Doom 25–29).

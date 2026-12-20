@@ -147,6 +147,9 @@ impl Game {
             return;
         };
         self.change_level(LevelKey::new(here.dungeon, dest as u8), Arrival::Random);
+        // `schedule_goto` post_msg when verbose (the default):
+        // "You materialize on a different level!"
+        self.msg("You materialize on a different level!");
     }
 
     /// `litroom()`: light (or darken) the hero's room, or a patch around

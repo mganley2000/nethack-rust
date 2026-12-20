@@ -340,7 +340,7 @@ impl Game {
                 self.msg("You dig a hole through the floor.");
                 self.msg("You fall through...");
                 self.w.occupation = None;
-                self.change_level(dest, Arrival::Random);
+                self.change_level(dest, Arrival::Falling);
             }
             None => {
                 self.lvl_mut().add_trap(TrapKind::Pit, pos);

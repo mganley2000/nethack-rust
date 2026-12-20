@@ -659,7 +659,7 @@ impl Game {
             } else if let Some(dest) = self.w.dungeon.below(here) {
                 self.msg("You dig a hole through the floor.");
                 self.msg("You fall through...");
-                self.change_level(dest, crate::action::Arrival::Random);
+                self.change_level(dest, crate::action::Arrival::Falling);
             }
         } else if let Some(m) = self.monster_at(p) {
             if let Some(x) = self.mon_mut(m) {

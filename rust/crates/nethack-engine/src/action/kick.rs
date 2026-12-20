@@ -201,7 +201,7 @@ impl Game {
             match self.w.dungeon.below(here) {
                 Some(dest) if here.dungeon == dest.dungeon => {
                     self.msg("You fall through...");
-                    self.change_level(dest, crate::action::Arrival::Random);
+                    self.change_level(dest, crate::action::Arrival::Falling);
                 }
                 _ => self.kick_ouch(target),
             }

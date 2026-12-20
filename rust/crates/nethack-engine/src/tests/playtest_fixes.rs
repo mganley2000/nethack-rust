@@ -587,3 +587,44 @@ fn the_alternate_weapon_survives_saving_and_old_saves() {
     let old = Game::load_from_str(&v.to_string(), cat).unwrap();
     assert_eq!(old.w.hero.equipment.swap_weapon, None, "missing field defaults empty");
 }
+
+#[test]
+fn digging_down_deals_fall_damage() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.hp = 50;
+    g.w.hero.hpmax = 50;
+    let wand = give(&mut g, "WAN_DIGGING", 8);
+    let from = g.here();
+    let hp = g.w.hero.hp;
+    let out = submit(&mut g, Command::Zap { item: Some(wand), aim: Some(Aim::Down), text: None });
+    assert!(said(&out, "You fall through..."), "{:?}", messages(&out));
+    assert_ne!(g.here(), from, "the hole leads to another level");
+    let lost = hp - g.w.hero.hp;
+    assert!((1..=6).contains(&lost), "d(1,6) fall damage, lost {lost}");
+}
+
+#[test]
+fn a_trap_door_deals_fall_damage() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.hp = 80;
+    g.w.hero.hpmax = 80;
+    let p = g.w.hero.pos;
+    g.lvl_mut().add_trap(TrapKind::TrapDoor, p);
+    let from = g.here();
+    let hp = g.w.hero.hp;
+    g.hero_trap(p);
+    assert_ne!(g.here(), from);
+    assert!(g.message_log().iter().any(|m| m.contains("You fall through")));
+    assert!(g.w.hero.hp < hp, "hp {hp} -> {}", g.w.hero.hp);
+}
+
+#[test]
+fn level_teleport_says_you_materialize() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let hp = g.w.hero.hp;
+    let from = g.here();
+    g.level_teleport_hero();
+    assert_ne!(g.here(), from);
+    assert_eq!(g.w.hero.hp, hp, "level teleport is not a fall");
+    assert!(g.message_log().iter().any(|m| m == "You materialize on a different level!"));
+}
