@@ -165,6 +165,12 @@ impl Game {
         if self.is_over() {
             return;
         }
+        if self.hero_has(Property::Polymorph) && self.rng().rn2(100) == 0 {
+            self.polyself();
+            if self.is_over() {
+                return;
+            }
+        }
         self.polymorph_tick();
         if self.w.hero.prayer_timeout > 0 {
             self.w.hero.prayer_timeout -= 1;

@@ -222,7 +222,7 @@ impl Game {
     }
 
     /// `armor_simple_name()`.
-    fn armor_simple_name(&self, o: ObjectId) -> String {
+    pub(crate) fn armor_simple_name(&self, o: ObjectId) -> String {
         let eq = &self.w.hero.equipment;
         if eq.cloak == Some(o) {
             return "cloak".into();

@@ -27,7 +27,14 @@ fn answer(prompt: &crate::command::Prompt, rng: &mut Rng) -> Command {
         PromptKind::Item { options } => Choice::Item(options[rng.rn2(options.len() as i32) as usize].id),
         PromptKind::Menu { options, multiple: true } => Choice::Items(options.iter().filter_map(|o| o.object).collect()),
         PromptKind::Menu { options, .. } => Choice::Index(options[0].index),
-        PromptKind::Text => Choice::Text(["newt", "blessed +2 long sword", "Elbereth"][rng.rn2(3) as usize].into()),
+        PromptKind::Text => {
+            let samples = if prompt.text.starts_with("Which ring-finger") {
+                ["l", "r", "l"]
+            } else {
+                ["newt", "blessed +2 long sword", "Elbereth"]
+            };
+            Choice::Text(samples[rng.rn2(3) as usize].into())
+        }
         PromptKind::Position { start } => Choice::Pos(start.offset(rng.rn2(5) - 2, rng.rn2(5) - 2)),
     };
     Command::Choose(choice)

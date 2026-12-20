@@ -1,149 +1,101 @@
-# Agent 5 — Magic, items, and polymorph
+# Agent 5 — Round 3: shop theft, Keystone Kops, Minetown
 
-Lane: starting magic gear and found items. Quaff, read, zap, cast (`Z`), throw, apply, dip, wear rings, spellbook study, and polymorph.
+Lane: leave a shop still carrying unpaid goods so theft / alarm / Kops can fire, and enter a Minetown shop if the Mines town is reached. Played through `nethack-headless` only. No engine, CLI, or content files were edited.
 
-Vanilla C reference: `src/potion.c`, `src/read.c`, `src/zap.c`, `src/spell.c`, `src/apply.c`, plus `src/u_init.c` for starting inventory.
+Vanilla C reference: `src/shk.c` (`u_left_shop`, `rob_shop`, `call_kops`), `src/trap.c` (`fall_through`), `src/fountain.c` (watch fountain).
 
 No crashes, panics, or hangs.
 
-## 1. Lane, seeds, roles, verbs, progress
+**Theft / Kops: yes.** Wizard seed 45 walked out of Asidonhopo's general store with unpaid food rations. Alarm, Kops, and Kop Sergeant all appeared; the hero died to a Keystone Kop.
 
-| Session | Seed | Role / race | Commands | Turns / depth | Ending |
-|---|---|---|---|---|---|
-| `playtest-results/agent-5/s1` | 2 | Wizard / elf | 160 | T:111, Dlvl 1 | alive, HP 18 |
-| `playtest-results/agent-5/s2` | 3 | Priest / elf | 160 | T:15, Dlvl 1 | alive, HP 1 |
-| `playtest-results/agent-5/s3` | 4 | Healer / human | 160 | T:104, Dlvl 1 | alive, HP 13 |
-| `playtest-results/agent-5/s4` | 3 | Wizard / elf | 160 | T:55, Dlvl 1 | alive; started with wand of polymorph |
-| `playtest-results/agent-5/s5` | 5 | Priest / human | 40 | T:18, Dlvl 1 | holy-water check |
-| `playtest-results/agent-5/s8` | 4 | Healer / human | 163 | T:105, Dlvl 1 | quaffed found pink potion |
+**Minetown shop: no.** Mines were entered (Valkyrie seed 6). Minetown rooms, watch, town fountain, and town shopkeepers were not seen.
 
-Verbs actually used: `i`, `q`, `r`, `z`, `Z`, `t`, `a`, `P`, `R`, `W`, `T`, `#dip`, `d`, `,`, `o`, `s`, movement, `>` / `<`.
+## 1. Lane, seeds, roles, depth
 
-Starting inventories observed (true names shown for every magic item):
+| Session | Seed | Role / race | Out folder | Commands | Turns / depth | Ending |
+|---|---|---|---|---|---|---|
+| skip + steal | 45 | Wizard / human | `playtest-results/agent-5/r3-mines-s45-wizard` | 32 | T:31, Doom Dlvl 2 | **theft + Kops**; died to a Keystone Kop |
+| skip | 3 | Wizard / human | `r3-mines-s3-wizard` | 356 | T:344, Doom Dlvl 2 | confused teleport worked; died to a kobold zombie |
+| mines | 6 | Valkyrie / dwarf | `r3-mines-s6-valk` | 1400 | T:840, **Gnomish Mines 4** | cave filler; no town shop |
+| mines | 1 | Valkyrie / dwarf | `r3-mines-s1-valk` | 1400 | T:1402, Doom Dlvl 2 | fountain seen; mines stairs not taken after a wrong-branch backtrack |
+| shop hunts | 3, 5, 8, 12, 13 | Healer / Tourist / Wizard | `r3-steal-s*` | 329–1400 | Doom 1–2 | no shop entered (seed 3 Healer died to a jackal; others max-commands) |
+| kit scan | 1–30, 31–45 | Wizard | `scan-wizard-s*` / `scan-Wizard.json` | 8 each | Dlvl 1 | starting kits; skip tools found on seeds 3 and 45 |
 
-- Wizard seed 2: blessed +1 quarterstaff, cloak of magic resistance, wand of opening (0:0), +0 ring of adornment, 3 potions of gain level, 3 scrolls of remove curse, spellbook of force bolt, spellbook of haste self, magic marker (0:19). One ring only.
-- Wizard seed 3: wand of polymorph (0:0), ring of protection from shape changers, potions of booze, scrolls of light, spellbook of identify.
-- Priest seed 3 (chaotic elf): holy water, garlic, wolfsbane, one spellbook of stone to flesh.
-- Priest seed 5 (lawful human): holy water, one spellbook of cure blindness.
-- Healer seed 4: scalpel, +1 leather gloves, stethoscope, healing, extra healing, wand of sleep (0:0), three blessed spellbooks, apples, 1459 gold, Pw 3 then 4.
+Verbs actually used: movement, `>`, `<`, `,`, `q`, `r`, `z`, `Z`, `o`, `kick`, `s`, `e`, `i`, rest.
 
-Polymorph: found starting wands of polymorph on wizard seeds 3, 16, and 29, and rings of polymorph control on seeds 9 and 36. Every wand, including polymorph, showed `(0:0)`. Zapping polymorph at the floor and at self printed `Nothing happens.` No potion or scroll of polymorph turned up. Hero form never changed.
+Driver and transcripts live under `playtest-results/agent-5/`.
 
 ## 2. Issues
 
-### wrong — starting wands have 0 charges
-- Seed 2 Wizard, seed 3 Wizard, seed 4 Healer; also every wand in the seed 1–40 starting-inventory scan.
-- `s1`, `s3`, `s4`. Inventory: `a wand of opening (0:0)`, `a wand of sleep (0:0)`, `a wand of polymorph (0:0)`.
-- Zap: `Nothing happens.`
-- Expected: `mkobj.c` gives non-NODIR wands `rn1(5, 4)` charges (4–8). Identified inventory should show `(0:N)` with N ≥ 4. A charged wand of polymorph should be able to polymorph a floor item or the hero.
+### wrong — robbery omits “You escaped the shop without paying!”
 
-### wrong — Wizard starts with one ring
-- Seeds 2 and 3, Wizard. `s1`, `s4`.
-- Inventory listed a single ring.
-- Expected: `Wizard[]` in `u_init.c` grants `RING_CLASS` quantity 2.
+- Seed 45 Wizard, `r3-mines-s45-wizard`. Command sequence after the skip: enter Asidonhopo's, `,` on 2 food rations, `n` onto the shop edge, `j` out.
+- On the theft turn the messages were exactly:
 
-### wrong — Priest starts with one spellbook
-- Seed 3 elf Priest (`s2`), seed 5 human Priest (`s5`), seed 2 human Priest start dump.
-- Only one random spellbook appeared.
-- Expected: `Priest[]` grants `SPBOOK_CLASS` quantity 2.
+  `You stole 120 zorkmids worth of merchandise.`  
+  `Asidonhopo gets angry!`  
+  `An alarm sounds!`  
+  `The Keystone Kops appear!`
 
-### wrong — elf Wizard and elf Priest missing instrument
-- Seed 2 Wizard elf, seed 3 Priest elf.
-- No flute, horn, harp, bell, bugle, or drum.
-- Expected: `u_init_race` gives clerics and wizards who are elves a non-magic instrument.
+- Vanilla `rob_shop()` in `src/shk.c` prints `You escaped the shop without paying!` before the stole line when credit does not cover the bill, then `You stole %ld %s worth of merchandise.` Rust `leave_shop()` in `shop.rs` never emits the escaped line.
 
-### wrong — charged starting ring can be +0
-- Seed 2 Wizard: `a +0 ring of adornment`.
-- Expected: charged starting rings with spe ≤ 0 are reset to `rne(3)` (`u_init.c`). Adornment is charged (`objects.h` RING spec=1).
+### wrong — hole trap wording (and a second “You fall through…”)
 
-### wrong — spellbook reread skips the refresh prompt
-- Seeds 2 and 3 Wizard, seed 4 Healer, seed 3 Priest. `s1`, `s3`, `s4`.
-- Reading a known book printed `You know that spell quite well already.` and returned to idle with no y/n prompt. A second read did the same. No `You begin to memorize the runes.`
-- Expected: `You know "force bolt" quite well already.` then `Refresh your memory anyway?` (`spell.c`). Yes should start study; a book can be studied more than once until it fades.
+- Seed 6 Valkyrie/dwarf, `r3-mines-s6-valk`. Arrived Gnomish Mines Dlvl 3 at (63,5), T:777 (`You descend the stairs.`). Next step `k` at T:778:
 
-### wrong — magic marker cannot be applied
-- Seed 2 Wizard, `s1`. Apply `i` (magic marker): `Sorry, I don't know how to use that.`
-- Expected: `dowrite()` (`apply.c` / `write.c`), prompt for a scroll or spellbook to write on.
+  `You fall through a hole!`  
+  `You fall through...`
 
-### wrong — stethoscope cannot be applied
-- Seed 4 Healer, `s3` and `s6`. Apply stethoscope: `Sorry, I don't know how to use that.`
-- Expected: `use_stethoscope()`, direction prompt, then a status report (`apply.c`).
+  Hero landed on Mines Dlvl 4, HP 17→16.
+- Vanilla `fall_through()` in `src/trap.c` for a hole is `There's a gaping hole under you!` The line `You fall through...` is vanilla's *digging* drop (`src/dig.c`), not the hole-trap trigger. A one-level drop also should not print the multi-level mine-shaft sentence.
 
-### wrong — apply menu omits wands
-- Seed 3 Wizard, `s4`. Apply prompt listed only spellbooks and the magic marker. The wand of polymorph was absent.
-- Expected: `apply_ok` suggests all wands so they can be broken (`apply.c`).
+### note — Minetown shop not reached on this build
 
-### wrong — holy water quaff ignores BUC and alignment
-- Seed 3 chaotic elf Priest, `s2`: `This tastes like water.` HP unchanged.
-- Seed 5 lawful human Priest, `s5`: same message, HP 14/14.
-- Expected: chaotic + blessed holy water `This burns like acid!` and 2d6 damage; lawful + blessed `You feel full of awe.` (`potion.c` `peffect_water`). Uncursed water is the only case that `tastes like water`.
+- Seed 6 did enter the Mines (Doom 2 `>` at (61,17) → Mines 3). Mines 3 was left on the next turn via the hole above, and Mines 4 was an irregular cave (upstairs only on the mapped part, no fountain, no shopkeeper, no watch). The explorer then stuck at (39,13) until the command cap.
+- Seed 1 Valkyrie mapped a Doom 2 fountain but, after a Doom 3 backtrack, never took the remaining Mines `>` before 1400 commands.
+- Round 1 agent 4 also reached Minetown without a shopkeeper; this round never got the town level at all.
 
-### wrong — Healer starts with too little Pw to cast
-- Seed 4 Healer, `s3`/`s8`. Start Pw 3(3); later 4(4). Cast healing: `You don't have enough energy to cast that spell.`
-- Expected: `u_init_skills_discoveries` raises starting Pw to at least `SPELL_LEV_PW(1)` (5) when the hero knows a spell.
-
-### wrong — pet-kill messages
-- Seed 2 Wizard, `s1`. Force bolt at the starting kitten: `The spell hits your kitten!` / `You kill your kitten!` / `You hear the shrieks of anguish!`
-- Expected: hit/kill wording closer to `the kitten`; killing a pet prints `You hear the rumble of distant thunder...` (`mon.c`).
-
-### wrong — gold does not merge
-- Seed 4 Healer, `s3`/`s8`. After picking up 5 gold, inventory showed both `1459 gold pieces` and `5 gold pieces` (two `$` slots). Status gold was 1464.
-- Expected: coin stacks merge into one inventory slot.
-
-### wrong — floor look hides potion appearance
-- Seed 4 Healer, `s3`. Standing on loot: `You see here a potion.` After pickup: `k - a pink potion.`
-- Expected: `look_here` uses `doname`, so the floor message should already say `a pink potion` (`invent.c`).
-
-### odd — spell already-known message wording
-- Same reread sessions as above. Message was `You know that spell quite well already.`
-- Expected: `You know "force bolt" quite well already.` with the spell name in quotes.
-
-### odd — gloves naming
-- Seed 4 Healer. Inventory `an uncursed +1 leather gloves`; takeoff `You were wearing a leather gloves.`; wear `You are now wearing a leather gloves.`
-- Expected: `pair of leather gloves` (`objnam.c` prefixes gloves/boots with `pair of`).
-
-### note — starting magic items all show true names
-- Every start dump. Potions, scrolls, wands, rings, and extra spellbooks appeared identified (`potions of gain level`, `scrolls of remove curse`, `wand of opening`, `spellbook of haste self`).
-- Floor loot could still be unidentified (`a pink potion`).
-- Guidebook: starting scrolls and spellbooks are known from teachers. `ini_inv_use_obj` discovers a type when the object has a description and `obj->known`. I could not run a vanilla binary here to confirm starting potion names on this tree.
-
-### note — games stayed on Dlvl 1
-- All sessions ended on dungeon level 1. Down stairs were not used. Exploration scripts under `playtest-results/agent-5/` are the command sources.
+Shop price quotes, “Welcome again”, itemized billing, and usage-fee wording were not re-tested as failures; first-visit `"Hello, Agent5!  Welcome to Asidonhopo's general store!"` looked like vanilla `verbalize` + Wizard `Hello()`.
 
 ## 3. What looked correct
 
-- Quaff gain level: `You feel more experienced.` / `Welcome to experience level 2.` (`s1`)
-- Quaff healing: `You feel better.` (`s3`)
-- Quaff booze: `Ooph!  This tastes like liquid fire!` and Conf on status (`s4`)
-- Quaff unidentified pink potion: `This tastes like fruit juice.` (`s8`)
-- Read remove curse: `As you read the scroll, it disappears.` / `You feel like someone is helping you.` (`s1`)
-- Read scroll of light: `As you read the scroll, it disappears.` / `A lit field surrounds you!` (`s4`)
-- Empty-wand zap message `Nothing happens.` matches vanilla `zappable` failure text, even though the wands should not have been empty
-- Force bolt cast spent 5 Pw and could hit (`s1`)
-- Cast with insufficient Pw: `You don't have enough energy to cast that spell.`
-- Put on ring used inventory feedback with `(on left hand)` (`s1`, `s4`)
-- Take off / wear cloak and robe printed wearing messages (`s1`, `s2`)
-- Dip staff into a potion: `Interesting...` (`s1`)
-- Throw potion: `Crash!` (`s1`, `s3`); holy water thrown at a jackal shattered (`s2`)
-- Drop and pickup worked, including the thrown wand of opening (`s1`, `s4`)
-- Apply spellbook: `You flip through the pages of the spellbook of force bolt.` / `The magical ink in this spellbook is fresh.` (`s4`)
-- Quarterstaff listed as `(weapon in hands)` (bimanual)
-- Dlvl 1 upstairs prompt: `Beware, there will be no return!  Still climb?` (`s1` early run)
-- Healer starting gold 1459 is inside vanilla `rn1(1000, 1001)`
-- Priests know holy water by name at start
-- Wizards start knowing force bolt and the extra starting spell (identify / haste self / etc.)
+**Robbery and Kops (seed 45, `r3-mines-s45-wizard`)**
+
+- Confused-teleport skip: booze `Ooph!  This tastes like liquid fire!` (Conf), read teleportation, `As you read the scroll, it disappears.` / `You materialize on a different level!` Landed Doom Dlvl 2 at full HP. Matches the round-2 levelport fix (`fixes.md`) and vanilla `level_tele()` verbose post-message.
+- Shop: Asidonhopo `@`, floor quote `You see here 2 food rations (for sale, 120 zorkmids).`
+- Pickup: `For you, esteemed madam; only 120 zorkmids for this food ration.` / `g - 2 food rations (unpaid, 120 zorkmids).` Singular “this food ration” for a stack is vanilla (`obj->quan = 1L` to fool `xname()` in `shk.c`).
+- Edge step: `"Agent5!  Please pay before leaving."` — vanilla `u_left_shop()` when still on the shop boundary.
+- After the extra step out: stole line, `Asidonhopo gets angry!` (`src/shk.c` `hot_pursuit` / `%s gets angry!`), `An alarm sounds!`, `The Keystone Kops appear!` (near-shop swarm, not “are after you”).
+- Kops: `KEYSTONE_KOP` and `KOP_SERGEANT`, clubs, rubber hose, cream pie. `The Keystone Kop throws a cream pie!` / `The cream pie hits the Keystone Kop!` Friendly-fire pie is possible in vanilla when a pie is aimed at the hero.
+- Death: `The Keystone Kop hits!` / `You die...` / killed by a Keystone Kop, T:31, score 45.
+
+**Skip and greetings**
+
+- Wizard seed 3: potion of confusion `Huh, What?  Where am I?` then the same `You materialize on a different level!` hop to Doom 2.
+- Starting wands are charged (e.g. sleep `(0:6)`, teleportation `(0:8)`, digging `(0:8)`), unlike round 1.
+- Valkyrie: `Velkommen Agent5, welcome to NetHack!  You are a lawful dwarven Valkyrie.`
+- Stair travel: `You descend the stairs.` / `You climb up the stairs.`
+- Door open failure: `The door resists!` (the round-2 wording).
+- Mines branch from Doom 2 on seed 6: status `The Gnomish Mines  Dlvl:3`, then a cave Mines 4 after the hole.
+
+**Shops that were only hunted, not stolen from**
+
+- Healer 5/13 and Tourist 8 mapped Doom 2 rooms, fountains, vault-like `<$>` gold, and downstairs, but no shopkeeper on the explored maps (kit RNG moved shops relative to round 1 seeds 3/5/8/13).
 
 ## 4. What I could not reach
 
-- A successful polymorph of an item or the hero. Wands of polymorph were present but had 0 charges; zap down, zap self, and pickup afterward left items and form unchanged.
-- Potion of polymorph, spell of polymorph, or polymorph trap.
-- Wand breaking (`a` on a wand): apply menu never offered the wand.
-- Magic-marker writing.
-- Stethoscope examination.
-- First-time study of a newly found spellbook (`You begin to memorize the runes.`). Starting extra books were already known, and reread never offered refresh.
-- Amulets.
-- Going down stairs / later dungeon levels, shops, or fountains as polymorph sources.
-- Cursed holy water / unholy water.
-- Spellbook fade after four studies.
+- **Minetown shop, watch, or town fountain.** Mines 3 on seed 6 was one turn; the hole dropped the hero into a Mines 4 cave. Seed 1 never entered the Mines. No watch warning (`Hey, stop using that fountain!`), no Minetown keeper, no town `#chat`.
+- **Sleep-the-keeper theft.** Healer wand of sleep is charged again, but no Healer/Tourist game entered a shop this round. Kops were triggered by walking out, not by stunning the keeper.
+- **Dig-down / teleport-out theft.** No unpaid pick-axe apply and no in-shop teleport after pickup (the seed 45 teleport scroll was spent on the skip).
+- **Appeasing Kops** with gold after robbery (`You try to appease…`). The XL1 Wizard died on the swarm.
+- **Far-from-shop Kops line** `The Keystone Kops are after you!` (that is the non-nearshop `call_kops` branch).
+- Sokoban, Quest, Oracle, Castle, bones.
+
+## Issue count
+
+- crash: 0
+- wrong: 2
+- odd: 0
+- note: 1
 
 Report path: `C:\repos\NetHack-1\rust\playtest-results\agent-5.md`

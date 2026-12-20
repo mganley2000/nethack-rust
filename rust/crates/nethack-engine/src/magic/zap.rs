@@ -231,6 +231,12 @@ impl Game {
             if effect == "POLYMORPH" && self.polymorph_pile(p) {
                 obvious |= self.can_see(p);
             }
+            if effect == "OPENING" {
+                obvious |= self.boxlock_at(p, true);
+            }
+            if effect == "LOCKING" {
+                obvious |= self.boxlock_at(p, false);
+            }
             if effect == "UNDEAD_TURNING" && self.revive_corpses_at(p) {
                 obvious = true;
             }
@@ -369,10 +375,11 @@ impl Game {
                     return seen;
                 }
                 if let Some(kind) = self.random_monster_kind(false) {
+                    let old = if seen { self.y_monnam(id) } else { name.clone() };
                     self.change_species(id, kind);
                     if seen {
                         let new_name = crate::naming::an(&self.cat.monster(kind).name);
-                        self.msg(format!("{} turns into {new_name}!", capitalize(&name)));
+                        self.msg(format!("{} turns into {new_name}!", capitalize(&old)));
                     }
                 }
             }
@@ -597,11 +604,45 @@ impl Game {
                 let here = self.w.hero.pos;
                 self.polymorph_pile(here) && !self.blind()
             }
+            ("OPENING", _) => self.boxlock_at(self.w.hero.pos, true),
+            ("LOCKING", _) => self.boxlock_at(self.w.hero.pos, false),
             (e, _) if ray_kind(e).is_some() => {
                 self.msg(format!("The {} bounces!", ray_name(ray_kind(e).expect("ray"), Source::Wand)));
                 true
             }
             _ => false,
+        }
+    }
+
+    /// `boxlock()`: wand of opening/locking on a chest or large box.
+    fn boxlock_at(&mut self, pos: Pos, opening: bool) -> bool {
+        let mut did = false;
+        for id in self.lvl().objects_at(pos).to_vec() {
+            did |= self.boxlock(id, opening);
+        }
+        did
+    }
+
+    fn boxlock(&mut self, id: ObjectId, opening: bool) -> bool {
+        let kind = self.kind_id(id);
+        if !matches!(kind.as_str(), "CHEST" | "LARGE_BOX" | "ICE_BOX") {
+            return false;
+        }
+        let Some(o) = self.obj_mut(id) else { return false };
+        if opening {
+            if o.locked {
+                o.locked = false;
+                self.msg("Klick!");
+                true
+            } else {
+                false
+            }
+        } else if !o.locked {
+            o.locked = true;
+            self.msg("Klunk!");
+            true
+        } else {
+            false
         }
     }
 

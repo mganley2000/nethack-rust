@@ -55,12 +55,22 @@ impl Game {
         let eq = self.w.hero.equipment.clone();
         match def.class {
             ObjectClass::Ring => {
-                if eq.left_ring.is_none() {
-                    self.w.hero.equipment.left_ring = Some(id);
-                } else if eq.right_ring.is_none() {
-                    self.w.hero.equipment.right_ring = Some(id);
-                } else {
+                if eq.left_ring.is_some() && eq.right_ring.is_some() {
                     self.msg("You're already wearing two rings.");
+                    return Act::Free;
+                }
+                if eq.left_ring.is_some() {
+                    self.w.hero.equipment.right_ring = Some(id);
+                } else if eq.right_ring.is_some() {
+                    self.w.hero.equipment.left_ring = Some(id);
+                } else {
+                    self.ask(
+                        crate::command::Prompt {
+                            text: "Which ring-finger, Right or Left?".into(),
+                            kind: crate::command::PromptKind::Text,
+                        },
+                        crate::asks::PendingEffect::RingFinger { item: id },
+                    );
                     return Act::Free;
                 }
             }
@@ -82,6 +92,31 @@ impl Game {
         self.print_inventory_line(id);
         self.accessory_on(id, &def.id);
         Act::Took
+    }
+
+    /// After the hero picks left or right for a ring (`Ring_on()`).
+    pub(crate) fn finish_put_on_ring(&mut self, id: ObjectId, left: bool) {
+        if !self.carried(id) || self.accessory_worn(id) {
+            return;
+        }
+        if left {
+            if self.w.hero.equipment.left_ring.is_some() {
+                self.msg("You are already wearing a ring on that finger.");
+                return;
+            }
+            self.w.hero.equipment.left_ring = Some(id);
+        } else {
+            if self.w.hero.equipment.right_ring.is_some() {
+                self.msg("You are already wearing a ring on that finger.");
+                return;
+            }
+            self.w.hero.equipment.right_ring = Some(id);
+        }
+        if let Some(kind) = self.otyp(id).map(|k| self.cat.object(k).id.clone()) {
+            self.print_inventory_line(id);
+            self.accessory_on(id, &kind);
+        }
+        self.effect_took = true;
     }
 
     fn accessory_on(&mut self, id: ObjectId, kind: &str) {

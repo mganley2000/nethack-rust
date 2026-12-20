@@ -351,6 +351,7 @@ fn leaving_without_paying_angers_the_shopkeeper() {
     g.w.hero.pos = inside;
     submit(&mut g, Command::PickUp(Some(vec![d])));
     g.hero_crossed(inside, at(3, 6));
+    assert!(g.message_log().iter().any(|m| m == "You escaped the shop without paying!"));
     assert!(g.message_log().iter().any(|m| m.starts_with("You stole")));
     assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().angry);
     assert!(!g.mon(keeper).unwrap().peaceful);

@@ -22,7 +22,15 @@ pub enum PendingEffect {
     Wish { tries: u8 },
     /// `class`: blessed scroll (a whole class); `reverse`: cursed scroll.
     Genocide { class: bool, reverse: bool, tries: u8 },
-    PolymorphControl { tries: u8 },
+    PolymorphControl {
+        tries: u8,
+        #[serde(default)]
+        low_control: bool,
+        #[serde(default)]
+        force_control: bool,
+    },
+    /// `Which ring-finger, Right or Left?`
+    RingFinger { item: crate::ids::ObjectId },
     /// Items still to identify; 0 means everything.
     Identify { left: u32 },
     BagAction { bag: ObjectId },
@@ -180,23 +188,52 @@ impl Game {
                     }
                 }
             }
-            PendingEffect::PolymorphControl { tries } => {
+            PendingEffect::PolymorphControl { tries, low_control, force_control } => {
                 let Some(t) = text else {
-                    self.random_polymorph();
+                    if force_control {
+                        self.msg("Never mind.");
+                    } else {
+                        self.random_polymorph();
+                    }
                     return;
                 };
+                if t == "*" || t.eq_ignore_ascii_case("random") {
+                    self.random_polymorph();
+                    if low_control {
+                        self.shorten_poly_duration();
+                    }
+                    return;
+                }
                 let kind = self.cat.monster_named(&t).or_else(|| self.cat.monster_named(t.trim_end_matches('s')));
                 match kind {
-                    Some(k) if self.polymorph_ok(k) => self.polymon(k),
+                    Some(k) if self.polymorph_ok(k) => {
+                        self.polymon(k);
+                        if low_control {
+                            self.shorten_poly_duration();
+                        }
+                    }
                     _ if tries + 1 < MAX_TRIES => {
                         self.msg("You cannot polymorph into that.");
-                        self.ask(text_prompt("Become what kind of monster? [type the name]"), PendingEffect::PolymorphControl { tries: tries + 1 });
+                        self.ask(
+                            text_prompt("Become what kind of monster? [type the name]"),
+                            PendingEffect::PolymorphControl { tries: tries + 1, low_control, force_control },
+                        );
                     }
                     _ => {
                         self.msg("That's enough tries!");
                         self.random_polymorph();
                     }
                 }
+            }
+            PendingEffect::RingFinger { item } => {
+                let Some(t) = text.filter(|t| !t.is_empty()) else { return };
+                let left = matches!(t.chars().next(), Some('l' | 'L'));
+                let right = matches!(t.chars().next(), Some('r' | 'R'));
+                if !left && !right {
+                    self.ask(text_prompt("Which ring-finger, Right or Left?"), PendingEffect::RingFinger { item });
+                    return;
+                }
+                self.finish_put_on_ring(item, left);
             }
             PendingEffect::Identify { left } => {
                 let Some(Choice::Item(id)) = answer else { return };

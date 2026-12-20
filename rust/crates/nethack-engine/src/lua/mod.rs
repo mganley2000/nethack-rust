@@ -52,6 +52,7 @@ pub fn parse_dungeon_specs(source: &str) -> Result<Vec<DungeonSpec>, String> {
                 chance: int(l, "chance"),
                 nlevels: int(l, "nlevels"),
                 chainlevel: string(l, "chainlevel"),
+                boneid: string(l, "bonetag"),
             })
             .collect();
         let branches = list(&d, "branches")
@@ -74,6 +75,7 @@ pub fn parse_dungeon_specs(source: &str) -> Result<Vec<DungeonSpec>, String> {
             lvlfill: string(&d, "lvlfill"),
             protofile: string(&d, "protofile"),
             themerooms: string(&d, "themerooms"),
+            boneid: string(&d, "bonetag"),
             levels,
             branches,
         });

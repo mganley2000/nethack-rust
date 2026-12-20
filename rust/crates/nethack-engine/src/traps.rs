@@ -235,9 +235,14 @@ impl Game {
                 if kind == TrapKind::TrapDoor {
                     self.msg("A trap door opens up under you!");
                 } else {
-                    self.msg("You fall through a hole!");
+                    self.msg("There's a gaping hole under you!");
                 }
-                self.msg("You fall through...");
+                let dist = (self.w.dungeon.depth(dest) - self.depth()).max(1);
+                if dist > 1 {
+                    let very = if dist > 3 { "very " } else { "" };
+                    let deep = if dist > 2 { "deep " } else { "" };
+                    self.msg(format!("You fall down a {very}{deep}shaft!"));
+                }
                 self.change_level(dest, Arrival::Falling);
             }
             TrapKind::Teleport => {

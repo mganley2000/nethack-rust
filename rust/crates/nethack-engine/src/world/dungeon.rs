@@ -15,6 +15,9 @@ pub struct LevelSpec {
     pub chance: i32,
     pub nlevels: i32,
     pub chainlevel: Option<String>,
+    /// `bonetag` on a special level (`O` for the Oracle). None means no bones.
+    #[serde(default)]
+    pub boneid: Option<String>,
 }
 
 /// One `branches = { ... }` entry.
@@ -43,6 +46,9 @@ pub struct DungeonSpec {
     /// Script whose `themerooms_generate()` makes this dungeon's rooms.
     #[serde(default)]
     pub themerooms: Option<String>,
+    /// Dungeon `bonetag` (`D`, `G`, `M`, ...).
+    #[serde(default)]
+    pub boneid: Option<String>,
     pub levels: Vec<LevelSpec>,
     pub branches: Vec<BranchSpec>,
 }
@@ -56,6 +62,7 @@ impl DungeonSpec {
                 name: "The Dungeons of Doom".into(),
                 base: 25,
                 range: 5,
+                boneid: Some("D".into()),
                 branches: vec![BranchSpec {
                     name: "The Gnomish Mines".into(),
                     base: 2,
@@ -70,6 +77,7 @@ impl DungeonSpec {
                 base: 8,
                 range: 2,
                 flags: vec!["mazelike".into()],
+                boneid: Some("M".into()),
                 ..Default::default()
             },
         ]
@@ -108,6 +116,9 @@ pub struct DungeonInfo {
     pub protofile: Option<String>,
     #[serde(default)]
     pub themerooms: Option<String>,
+    /// Dungeon bones tag; empty means this dungeon never leaves bones.
+    #[serde(default)]
+    pub boneid: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,6 +126,9 @@ pub struct Dungeon {
     pub dungeons: Vec<DungeonInfo>,
     /// Special level script chosen for a level (`oracle`, `bigrm-3`, `Arc-strt`).
     pub specials: Vec<(LevelKey, String)>,
+    /// Bones letter for a special, if that special is allowed to leave bones.
+    #[serde(default)]
+    pub special_boneids: Vec<(LevelKey, Option<String>)>,
     pub branches: Vec<Branch>,
 }
 
@@ -138,11 +152,13 @@ impl Dungeon {
                     fill: s.lvlfill.clone(),
                     protofile: s.protofile.clone(),
                     themerooms: s.themerooms.clone(),
+                    boneid: s.boneid.clone(),
                 }
             })
             .collect();
 
         let mut specials: Vec<(LevelKey, String)> = Vec::new();
+        let mut special_boneids: Vec<(LevelKey, Option<String>)> = Vec::new();
         for (d, spec) in specs.iter().enumerate() {
             let n = dungeons[d].levels as i32;
             // `init_level()`: which of the dungeon's special levels this
@@ -158,7 +174,9 @@ impl Dungeon {
                 if l.nlevels > 1 {
                     name = format!("{name}-{}", rng.rnd(l.nlevels));
                 }
-                specials.push((LevelKey::new(d as u8, at as u8), name));
+                let key = LevelKey::new(d as u8, at as u8);
+                specials.push((key, name));
+                special_boneids.push((key, l.boneid.clone()));
             }
         }
 
@@ -217,7 +235,7 @@ impl Dungeon {
             }
         }
 
-        Dungeon { dungeons, specials, branches }
+        Dungeon { dungeons, specials, special_boneids, branches }
     }
 
     pub fn depth(&self, k: LevelKey) -> i32 {
@@ -230,6 +248,11 @@ impl Dungeon {
 
     pub fn special(&self, k: LevelKey) -> Option<&str> {
         self.specials.iter().find(|(lk, _)| *lk == k).map(|(_, s)| s.as_str())
+    }
+
+    /// Bones tag for a special level; `None` if the special has no `bonetag`.
+    pub fn special_boneid(&self, k: LevelKey) -> Option<&str> {
+        self.special_boneids.iter().find(|(lk, _)| *lk == k).and_then(|(_, b)| b.as_deref())
     }
 
     pub fn find_special(&self, base: &str) -> Option<LevelKey> {
@@ -379,7 +402,7 @@ mod tests {
     fn placement_backs_up_when_a_later_level_has_no_room() {
         // "a" may go on 2 or 3, but "b" fits only on 2: whenever "a" takes
         // 2 first, placement must back up and move it to 3.
-        let level = |name: &str, base, range| LevelSpec { name: name.into(), base, range, chance: 0, nlevels: 0, chainlevel: None };
+        let level = |name: &str, base, range| LevelSpec { name: name.into(), base, range, chance: 0, nlevels: 0, chainlevel: None, boneid: None };
         let levels = vec![level("a", 2, 2), level("b", 2, 0)];
         let made = vec![true, true];
         for seed in 0..40 {

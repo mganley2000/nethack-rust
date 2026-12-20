@@ -323,6 +323,7 @@ impl Builder<'_> {
                     fill: None,
                     protofile: None,
                     themerooms: None,
+                    boneid: None,
                 });
                 info.levels = levels;
                 info.depth_start = d.n("depth_start") as i32;
@@ -356,7 +357,7 @@ impl Builder<'_> {
                 up: br.flag("end1_up"),
             })
             .collect();
-        self.w.dungeon = Dungeon { dungeons, specials, branches };
+        self.w.dungeon = Dungeon { dungeons, specials, special_boneids: base.special_boneids, branches };
         self.w.deepest = s
             .dungeons
             .iter()

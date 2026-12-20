@@ -19,7 +19,13 @@ impl Game {
         }
         let p = self.w.hero.pos.step(dir);
         let Some(m) = self.monster_at(p).filter(|m| self.can_see_monster(*m)) else {
-            self.msg("I see nobody there.");
+            let statue = self.lvl().objects_at(p).iter().any(|o| self.is_kind(*o, "STATUE"));
+            let wall = self.lvl().terrain(p).is_wall() || self.lvl().terrain(p) == crate::world::Terrain::SecretDoor;
+            if statue {
+                self.msg("The statue seems not to notice you.");
+            } else if wall {
+                self.msg("It's like talking to a wall.");
+            }
             return Act::Free;
         };
         let mon = self.mon(m).cloned().expect("monster");
@@ -345,7 +351,7 @@ impl Game {
         }
         let gold = self.hero_gold();
         if gold <= 0 {
-            self.msg("You have no money.");
+            self.msg("You have no gold.");
             return Act::Free;
         }
         let minor = 50;

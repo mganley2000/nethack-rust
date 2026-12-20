@@ -1,140 +1,74 @@
-# Agent 3 — Dungeon features and liquids
+# Agent 3 — Round 3, Quest
 
 ## 1. Lane, seeds, roles, progress
 
-Lane: fountains, sinks, graves, pools, doors, altars, sitting, kicking, engraving.
+Lane: **Quest** (find the quest portal, talk to the quest leader, enter the quest dungeon if possible).
 
-Roles: Knight (main), Barbarian, Valkyrie. Race human. Headless CLI from `rust/`.
+Role: Wizard, race human, name Agent3. Headless CLI from `rust/` via a freshly built `target/debug/nethack-headless.exe` (`cargo build -q -p nethack-cli --bin nethack-headless`). Driver: `playtest-results/agent-3/quest_r3.py`. Transcripts only under `playtest-results/agent-3/`.
 
-Seeds searched: 1–100 starting maps (male Knight), plus deeper play on 3, 4, 6, 7, 15, 20, 23, 25, 26, 33, 50, 52, 54, 81.
+Scouted Wizard starting kits on seeds **1–60**. Best kits for this lane: teleportation scroll plus confusion/booze (seeds 3, 45), or teleportation plus gain level (seed 19).
 
-Games with 100+ commands after features were found:
-
-| Out folder | Seed | Role | Commands | Turns | Depth | Features reached |
+| Out folder | Seed | Commands | Turns | Depth | XL | Ending |
 |---|---|---|---|---|---|---|
-| `game-a` | 3 | Knight | 180 | 100 | Dlvl 2 | fountains, stairs, floor engraving |
-| `game-c` | 50 | Barbarian | 180 | 118 | Dlvl 2 | grave, stairs |
-| `exp-26` | 26 | Knight | 200 | 47 | Dlvl 1 | fountain gush, pools, water entry/crawl |
-| `game-b2` | 81 | Knight | 180 | 47 | Dlvl 1 | fountain |
+| `r3-s3` | 3 | 1471 | 772 | Doom 5 | 2 | died of illness (tainted werejackal corpse) |
+| `r3-s3b` | 3 | 1796 | 429 | Doom 5 | 2 | still alive (max-commands); downstairs in view |
+| `r3-s45` | 45 | 557 | 486 | Mines 4 | 1 | killed by a dwarf (HP −17) |
+| `r3-s19` | 19 | 1325 | 1172 | Doom 1 | 1 | starvation |
+| `r3-s3-probe` / `probe2` / `probe4` | 3 | 52–292 | — | Doom 2–4 | 1 | hop tests |
 
-Targeted sessions (under 100 commands, used to confirm messages): `g1-s3-fountain`, `g2-s3-fountain`, `g1-s25-sink`, `g2-s25-sink`, `g3-s25-sinkkick2`, `g1-s50-grave`, `g2-s52-grave`, `g1-s23-altar`, `g2-s23-altar`, `g2-s50-door2`, `g3-s50-doorkick`, `g4-s3-engrave`, `g4-s3-stairs`, `g5-s26-diag`.
+Confused-read of a scroll of teleportation **did hop** (no fall damage): seed 3 and seed 45 both printed `You materialize on a different level!` and landed on Doom Dlvl 3 from Dlvl 1.
 
-Ending states: most sessions left idle. `game-b` (seed 25 Knight) died on turn 16 to a sink gas cloud after repeated quaffs. `hunt-6` died on turn 14 from kicking a wall.
+**Portal: not found. Leader: not spoken to. Quest dungeon: not entered.** Deepest Doom was Dlvl 5 at XL 2. No `MagicPortal` trap appeared in any `last.json`. No Oracle / Delphi / Neferet text.
 
 ## 2. Issues
 
-### wrong — sitting on a grave uses the floor message
-- Seed 50 Knight, `g1-s50-grave`; seed 52 Knight, `g2-s52-grave`; seed 50 Barbarian, `game-c`
-- Stood on a grave (`last.json` terrain `Grave`; map glyph `|`) and used `#sit`.
-- Happened: `Having fun sitting on the floor?`
-- Expected (vanilla `sit.c`): `You sit on the grave.`
+### note — no crash, panic, or hang
+- Seeds 3, 19, 45 Wizard; all `r3-s*` sessions
+- Headless ran to ordinary death or `--max-commands`. `stderr.txt` empty. No impossible-map state on the levels that were generated.
 
-### wrong — sitting on a sink uses the floor message
-- Seed 25 Knight, `g2-s25-sink`
-- Stood on the sink and used `#sit`.
-- Happened: `Having fun sitting on the floor?`
-- Expected: `You sit on the sink.` then `Your rump gets wet.`
+### note — quest portal / leader call never reached in play
+- Seeds 3, 19, 45; `r3-s3`, `r3-s3b`, `r3-s45`, `r3-s19`
+- Happened: XL capped at 2, Doom at 5. No telepathic quest text, no `^` magic portal, no Neferet.
+- Vanilla (`src/do.c` around the `at_dgn_entrance("The Quest")` block): arriving on the quest-entrance Doom level prints `quest_portal` (or `quest_portal_again` later), even below XL 14. The leader then rejects you if XL < 14.
+- Engine: `change_level` (`action/movement.rs`) has no `at_dgn_entrance` equivalent. `quest_calls()` in `quest.rs` only fires when `xlevel == 14`. Play never hit that depth or XL, so this is **unconfirmed in play** — flagged so the next pass knows the arrival pager is missing from the level-change path.
 
-### wrong — sitting on a fountain uses a non-vanilla message
-- Seed 3 Knight, `g2-s3-fountain`; also `game-a`, `exp-26`
-- Happened: `You sit on the edge of the fountain.`
-- Expected: `Having fun sitting on the fountain?` (`sit.c` has no fountain special case; `surface()` is `fountain`).
+### note — magic portals are created already `seen`
+- Not observed (portal level never generated under the hero).
+- Engine `Trap::new` sets `seen` for `Hole | MagicPortal | VibratingSquare`. Vanilla `unhideable_trap()` in `include/trap.h` is **only `HOLE`**. If the portal level is reached before XL 14, this port would show the portal as `^` as soon as the square is in view; vanilla keeps it hidden until detected / the quest call.
 
-### wrong — altar sit and kick skip altar wrath
-- Seed 23 Knight, `g1-s23-altar`, `g2-s23-altar`
-- `#sit` on the altar: only `You sit on the altar.` Wisdom stayed 14. No god voice.
-- Kick altar from the east: only `Ouch!  That hurts!` HP 16 → 12.
-- Expected: sit still calls `altar_wrath()` (`How darest thou desecrate my altar!` or `Thou shalt pay, infidel!`). Kick prints `You kick the altar.` then wrath, then maybe ouch.
-
-### wrong — kicking a fountain omits the kick message
-- Seed 3 Knight, `g2-s3-fountain`
-- Adjacent kick north into the fountain: only `Ouch!  That hurts!` HP 16 → 14.
-- Expected: `You kick the fountain.` then maybe ouch / wet boots (`dokick.c`).
-
-### wrong — cannot engrave on stairs
-- Seed 3 Knight, `g4-s3-engrave`
-- Hero starts on upstairs. `E`, then fingers: `You can't write here.`
-- Expected: stairs are accessible; vanilla allows dust engraving there. `#sit` on the same square correctly said `You sit on the stairs.` (`g4-s3-stairs`).
-
-### wrong — sink enlightenment is truncated and uses a non-vanilla luck line
-- Seed 25 Knight, `g1-s25-sink`
-- Quaff on sink: `Some milky liquid flows from the faucet.` / `You feel self-knowledgeable...` / `You are neither lucky nor unlucky.`
-- Expected: full `enlightenment()` dump (role, alignment, attributes, and so on). Vanilla only mentions luck when Luck ≠ 0, and fountain self-knowledge also prints `The feeling subsides.` The luck sentence does not appear in the C sources.
-
-### wrong — failed door kick message
-- Seed 50 Knight, `g2-s50-door2`, `g3-s50-doorkick`
-- Eight kicks at a locked door all printed `WHAMM!!`
-- Expected: `Whammm!!` or `Thwack!!` (`dokick.c`). `This door is locked.` on open was correct.
-
-### wrong — fully rusted item message
-- Seed 26 Knight, `exp-26`
-- After falling in a pool with an already max-rusted sword/helmet: `Your thoroughly rusty long sword looks completely rusty.`
-- Expected: `... looks completely rusted.` (`erode_obj` uses `msg[] = "rusted"`). Intermediate messages such as `Your long sword rusts.` / `rusts further` / `rusts completely` matched.
-
-### wrong — kicked gem grammar
-- Seed 52 Knight, `g2-s52-grave`
-- After the headstone broke, kicking the gem: `The gems slides across the floor.`
-- Expected: `The gem slides across the floor.` (`otense` + `surface()`).
-
-### wrong — cannot dip bare hands in a fountain or sink
-- Seed 3 fountain `g1-s3-fountain` / `g2-s3-fountain`; seed 25 sink `g1-s25-sink`
-- `#dip` prompt lists inventory letters only. Answering `-` yields `no item letter -`.
-- Expected: vanilla `getobj("dip")` accepts `-` for hands when standing on a fountain, sink, or pool (`dip_hands_ok` / `wash_hands`). Dip of the long sword itself worked.
-
-### odd — fountain engraving asks for a stylus before refusing
-- Seed 3, `g2-s3-fountain`; seed 26, `exp-26`
-- `E` on a fountain opens `What do you want to write with?`. After choosing fingers: `You can't write on the fountain!`
-- Expected: vanilla `doengrave()` calls `u_can_engrave()` first and refuses immediately with that same sentence.
-
-### odd — headless menus do not accept vanilla `-` for fingers
-- Engrave prompt labels `- your fingers` as menu letter `a`. Answering `-` fails (`no menu option -`).
-- Playable through the CLI, but it does not match vanilla getobj.
-
-### odd — HP can display below zero
-- Seed 25 `game-b`: `HP:-5(16)` on the fatal gas-cloud turn.
-- Seed 6 `hunt-6`: `HP:-1(17)` after kicking a wall.
-- Death itself can be legitimate (`kick_ouch` / poison gas). The status line showing negative HP is confusing.
-
-### note — no crash, panic, or hang in the exercised sessions
-- Headless runs completed or ended in ordinary death. No impossible map state was observed on the features that were reached.
+No other disagreement with vanilla 5.0 was confirmed on this build for the quest path. Round-1 items listed as Fixed in `fixes.md` held where we hit them (stair lines, `Whammm!!`, charged marker/wands, `You materialize on a different level!`). Negative HP on the death line matches the “Not bugs” list.
 
 ## 3. What looked correct
 
-Fountains
-- Quaff on a fountain prompts `Drink from the fountain?`
-- Outcomes seen: `The cool draught refreshes you.`, `This tepid water is tasteless.`, see-invisible (`You see an image of someone stalking you.` / `But it disappears.`), `You spot a gem in the sparkling waters!`, `Water gushes forth from the overflowing fountain!` (seed 26; pools appeared as `}`), `The fountain dries up!`
-- Dip sword: `Dip the long sword into the fountain?`, rust, `A feeling of loss comes over you.`, later a water nymph (`You attract a water nymph!`).
+Confused level teleport
+- Seed 3 `r3-s3` / `r3-s3b` / probes; seed 45 `r3-s45`
+- Quaff blessed confusion or booze, then read `scroll of teleportation`: `Huh, What?  Where am I?` then `You materialize on a different level!` Doom 1 → 3, full HP, no falling damage.
 
-Sinks
-- `{` sink on seed 25 confirmed by `Drink from the sink?`
-- Quaff: cold / warm / hot water, sewage vomit, milky enlightenment liquid, `Ew, what a stench!` plus poison gas (`Your eyes sting.` / `Something is burning your lungs!` / `You cough and spit blood!`).
-- Dip sword: `You hold the long sword under the tap.` and rust.
-- Kick: `Klunk!  The pipes vibrate noisily.` then `Flupp!  Muddy waste pops up from the drain.` / `You see a ring shining in its midst.` Sink stayed a sink; the ring drew as `=`.
+Stairs, XP, combat, doors
+- `You descend the stairs.` / `You climb up the stairs.`
+- `Welcome to experience level 2.` after kills (seed 3, T:329–353)
+- Locked-door kicks: `Whammm!!` (the 5.0 line, not the old `WHAMM!!`)
+- Blind fight after a werejackal potion: `It hits!` / `You kill it!` / `You feel here a werejackal corpse.` (hero was Blind)
 
-Graves
-- `|` in a room was a grave in `last.json`. Finger engraving: `You would only make a small smudge on the headstone.`
-- Kick: `Ouch!  That hurts!` and, on seed 52, `The headstone topples over and breaks!`
+Starting Wizard kit (post-fix)
+- Identified starting scrolls/potions/wands; wand charges e.g. fire `(0:5)`, marker `(0:20)`–`(0:22)`
+- `Hello Agent3, welcome to NetHack!  You are a … human Wizard.` — vanilla `Hello()` default for Wizard
+- Marker on a non-blank scroll: `That scroll is not blank!` — vanilla `src/write.c`
 
-Pools / liquids
-- Walking into a pool without `m`: `You avoid stepping into the pool of water.` Hero did not move.
-- `m` + direction: `You fall into the pool of water!` / `You sink like a rock.` Inventory rusted; AC dropped.
-- Crawl: `You try to crawl out of the water.` / `Pheew!  That was close.` Hero left the pool.
-
-Doors, stairs, altar, engraving
-- Locked door: `This door is locked.` Close: `This door is already closed.`
-- Upstairs on Dlvl 1: `Beware, there will be no return!  Still climb?`
-- Altar sit text `You sit on the altar.` was right; wrath was not.
-- Floor engraving off stairs: `You write in the dust with your fingertip.` then `Elbereth`.
-- Kick empty space / wall: `You kick at empty space.`, `Dumb move!  You strain a muscle.`, later `Your legs cannot kick effectively.`
+Deaths that match 5.0
+- Tainted corpse: `Ulch - that meat was tainted!` / `You feel deathly sick.` / `(It must have died too long ago to be safe to eat.)` / `You are at Death's door.` / `You die from your illness.` (`r3-s3`)
+- Starvation: `You faint from lack of food.` / `You die...` (`r3-s19`)
+- `killed by a dwarf` (`r3-s45`); status `HP:-17(12)` — same negative-HP death line vanilla shows
 
 ## 4. What I could not reach
 
-- Thrones: no court/throne on the levels actually explored (Dlvl 1–2 in the long games).
-- Moats and lava: none generated on reached levels. Castle / Gehennom were not entered.
-- Drowning: every pool fall crawled out successfully; `You drown.` was not seen.
-- Dip while standing in a pool: crawl-out happened on the same turn as the fall.
-- Swamp pools (Dlvl 16+): descents stalled on Dlvl 1–2.
-- `#offer` / full altar conversion: only sit, kick, and a cancelled `#pray`.
-- Look-here `:` is not a headless command (`unknown key ':'`).
+- **Quest portal, quest leader (Neferet the Green), quest home / locate / goal, Bell, Eye of the Aethiopica.** The lane failed: Doom Dlvl 5 / XL 2 is not the quest.
+- **XL 14** and the telepathic `quest_portal` text (vanilla: eligible at XL 14+, not expelled; also on first arrival at the entrance level).
+- **Oracle** special level (needed to know the chain depth; portal is Oracle+6 ±2).
+- **Wish** (fountain djinni / wand / throne) so we could ask for blessed potions of gain level.
+- **Blank paper**, so the marker could not write extra teleportation scrolls (5.0 refuses non-blank paper).
+- Sokoban, Castle, Gehennom — out of lane; not entered.
 
-Transcripts and scripts live under `rust/playtest-results/agent-3/`.
+Hopping with one teleport scroll only skipped Doom 1–2. After that the run had to walk. Seed 45 yo-yoed the Mines branch stairs until a dwarf killed the hero. Seed 19 never left Dlvl 1 and starved (Wizard kit has no food; a gain-level potion was left unused). Seed 3b saw a downstairs on Doom 5 at 9,18 but did not take it before the command cap (brown mold in that room).
+
+Transcripts: `playtest-results/agent-3/r3-s3`, `r3-s3b`, `r3-s45`, `r3-s19`, plus hop probes `r3-s3-probe*`. Scout dumps: `scout-r3-sN/` and `scout-r3.json`.

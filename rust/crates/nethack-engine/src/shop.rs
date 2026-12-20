@@ -526,6 +526,7 @@ impl Game {
             }
             return;
         }
+        self.msg("You escaped the shop without paying!");
         self.msg(format!("You stole {} zorkmids worth of merchandise.", owed - credit));
         for o in self.w.hero.inventory.clone() {
             if let Some(x) = self.obj_mut(o) {

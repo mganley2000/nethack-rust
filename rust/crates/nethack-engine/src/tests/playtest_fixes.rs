@@ -5,8 +5,10 @@ use std::sync::Arc;
 use nethack_content::{Catalog, ObjectClass};
 
 use super::*;
-use crate::command::{PromptKind, TurnState};
+use crate::command::{Choice, Command, PromptKind, TurnState};
+use crate::entity::Buc;
 use crate::game::NewGame;
+use crate::gen::MakeOpts;
 use crate::geom::{Aim, Dir};
 use crate::ids::HANDS;
 use crate::world::{Terrain, TrapKind};
@@ -614,7 +616,7 @@ fn a_trap_door_deals_fall_damage() {
     let hp = g.w.hero.hp;
     g.hero_trap(p);
     assert_ne!(g.here(), from);
-    assert!(g.message_log().iter().any(|m| m.contains("You fall through")));
+    assert!(g.message_log().iter().any(|m| m.contains("A trap door opens up under you")));
     assert!(g.w.hero.hp < hp, "hp {hp} -> {}", g.w.hero.hp);
 }
 
@@ -627,4 +629,185 @@ fn level_teleport_says_you_materialize() {
     assert_ne!(g.here(), from);
     assert_eq!(g.w.hero.hp, hp, "level teleport is not a fall");
     assert!(g.message_log().iter().any(|m| m == "You materialize on a different level!"));
+}
+
+#[test]
+fn blessed_potion_of_polymorph_asks_for_a_form() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.attrs[nethack_content::Attribute::Con as usize] = 3;
+    let p = give(&mut g, "POT_POLYMORPH", 0);
+    g.obj_mut(p).unwrap().buc = Buc::Blessed;
+    let out = submit(&mut g, Command::Quaff(Some(p)));
+    assert!(said(&out, "You feel a little strange."), "{:?}", messages(&out));
+    assert!(matches!(&out.state, TurnState::NeedChoice(q) if q.text.starts_with("Become what kind of monster?")), "{:?}", out.state);
+    let out = choose(&mut g, Choice::Text("jackal".into())).unwrap();
+    assert!(said(&out, "You turn into a jackal!"), "{:?}", messages(&out));
+    assert_eq!(g.cat.monster(g.hero().polymorph.as_ref().unwrap().kind).id, "JACKAL");
+    assert!(!messages(&out).iter().any(|m| m.contains("system shock") || m.contains("shudder")));
+}
+
+#[test]
+fn python_poly_drops_the_cloak_instead_of_destroying_it() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let cloak = give(&mut g, "CLOAK_OF_MAGIC_RESISTANCE", 0);
+    g.w.hero.equipment.cloak = Some(cloak);
+    let python = g.cat.monster_id("PYTHON").unwrap();
+    g.polymon(python);
+    assert!(g.message_log().iter().any(|m| m.contains("clasp on your cloak breaks open")), "{:?}", g.message_log());
+    assert_ne!(g.w.hero.equipment.cloak, Some(cloak));
+    assert!(g.obj(cloak).is_some(), "the cloak is dropped, not destroyed");
+}
+
+#[test]
+fn coyote_poly_shrinks_out_of_the_cloak() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let cloak = give(&mut g, "CLOAK_OF_MAGIC_RESISTANCE", 0);
+    g.w.hero.equipment.cloak = Some(cloak);
+    let coyote = g.cat.monster_id("COYOTE").unwrap();
+    g.polymon(coyote);
+    assert!(g.message_log().iter().any(|m| m.contains("You shrink out of your cloak")), "{:?}", g.message_log());
+    assert_ne!(g.w.hero.equipment.cloak, Some(cloak));
+    assert!(g.obj(cloak).is_some());
+}
+
+#[test]
+fn stone_golem_poly_uses_golemhp_and_scales_duration() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.xlevel = 1;
+    let golem = g.cat.monster_id("STONE_GOLEM").unwrap();
+    g.polymon(golem);
+    let f = g.hero().polymorph.as_ref().expect("stone golem");
+    assert_eq!(f.hpmax, 100);
+    assert_eq!(f.hp, 100);
+    assert!((35..=71).contains(&f.turns_left), "XL1 vs mlevel 14 scales rn1(500,500), got {}", f.turns_left);
+}
+
+#[test]
+fn putting_on_a_ring_asks_which_finger() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let r = give(&mut g, "RIN_PROTECTION", 1);
+    let out = submit(&mut g, Command::PutOn(Some(r)));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("Which ring-finger")), "{:?}", out.state);
+    let out = choose(&mut g, Choice::Text("r".into())).unwrap();
+    assert_eq!(g.w.hero.equipment.right_ring, Some(r));
+    assert!(messages(&out).iter().any(|m| m.contains("(on right hand)")), "{:?}", messages(&out));
+}
+
+#[test]
+fn ring_of_polymorph_fires_while_worn() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.attrs[nethack_content::Attribute::Con as usize] = 25;
+    g.w.hero.hp = 80;
+    g.w.hero.hpmax = 80;
+    let r = give(&mut g, "RIN_POLYMORPH", 0);
+    submit(&mut g, Command::PutOn(Some(r)));
+    choose(&mut g, Choice::Text("l".into())).unwrap();
+    assert!(g.hero_has(nethack_content::Property::Polymorph));
+    for _ in 0..2500 {
+        submit(&mut g, Command::Rest);
+        if g.hero().polymorph.is_some() || g.message_log().iter().any(|m| m.contains("You feel like a new")) {
+            return;
+        }
+    }
+    panic!("a worn ring of polymorph never fired");
+}
+
+#[test]
+fn pet_polymorph_says_your_kitten() {
+    let mut g = arena("Valkyrie", &["-------", "|.@...|", "-------"]);
+    let k = g.cat.monster_id("KITTEN").unwrap();
+    let kit = g
+        .make_monster(k, at(3, 1), MakeOpts { peaceful: Some(true), asleep: Some(false), no_items: true, group: false, no_wait: true })
+        .unwrap();
+    g.tame_monster(kit);
+    g.update_vision();
+    let wand = give(&mut g, "WAN_POLYMORPH", 8);
+    let out = submit(&mut g, Command::Zap { item: Some(wand), aim: Some(Aim::Dir(Dir::E)), text: None });
+    assert!(
+        g.message_log().iter().any(|m| m.contains("Your kitten turns into")) || said(&out, "Your kitten turns into"),
+        "{:?}",
+        messages(&out)
+    );
+}
+
+#[test]
+fn oracle_chat_with_no_gold_says_gold() {
+    let mut g = arena("Valkyrie", &["-------", "|.@...|", "-------"]);
+    let k = g.cat.monster_id("ORACLE").unwrap();
+    g.make_monster(k, at(3, 1), MakeOpts { peaceful: Some(true), asleep: Some(false), no_items: true, group: false, no_wait: true });
+    g.update_vision();
+    let out = submit(&mut g, Command::Chat(Some(Dir::E)));
+    assert!(said(&out, "You have no gold."), "{:?}", messages(&out));
+    assert!(!said(&out, "You have no money."));
+}
+
+#[test]
+fn chat_at_an_empty_square_is_silent() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let out = submit(&mut g, Command::Chat(Some(Dir::E)));
+    assert!(!said(&out, "I see nobody there."), "{:?}", messages(&out));
+    let out = submit(&mut g, Command::Chat(Some(Dir::N)));
+    assert!(said(&out, "It's like talking to a wall."), "{:?}", messages(&out));
+}
+
+#[test]
+fn a_hole_trap_uses_the_gaping_hole_line() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.hp = 80;
+    g.w.hero.hpmax = 80;
+    let p = g.w.hero.pos;
+    g.lvl_mut().add_trap(TrapKind::Hole, p);
+    g.hero_trap(p);
+    assert!(g.message_log().iter().any(|m| m.contains("There's a gaping hole under you")), "{:?}", g.message_log());
+    assert!(!g.message_log().iter().any(|m| m == "You fall through a hole!"));
+}
+
+#[test]
+fn wand_of_opening_unlocks_a_locked_chest() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let chest = g.make_object(g.kind_of("CHEST"), false);
+    g.obj_mut(chest).unwrap().locked = true;
+    g.place_here(chest, g.w.hero.pos);
+    let wand = give(&mut g, "WAN_OPENING", 8);
+    let out = submit(&mut g, Command::Zap { item: Some(wand), aim: Some(Aim::Down), text: None });
+    assert!(said(&out, "Klick!"), "{:?}", messages(&out));
+    assert!(!g.obj(chest).unwrap().locked);
+    assert_eq!(g.obj(wand).unwrap().spe, 7);
+}
+
+#[test]
+fn tagged_specials_follow_vanilla_bones_rules() {
+    let Some(dat) = crate::game::default_data_dir() else { return };
+    let cfg = NewGame { seed: 1, role: Some("Valkyrie".into()), race: Some("human".into()), data_dir: Some(dat), pet: false, ..Default::default() };
+    let (g, _) = Game::new(cfg, Arc::new(Catalog::builtin())).expect("new game");
+    let castle = g.w.dungeon.find_special("castle").expect("castle");
+    assert!(g.no_bones_level(castle), "Castle has no bonetag");
+    let oracle = g.w.dungeon.find_special("oracle").expect("oracle");
+    assert!(!g.no_bones_level(oracle), "Oracle has bonetag O and is not a branch");
+    let town = g.w.dungeon.find_special("minetn").expect("minetown");
+    assert!(!g.no_bones_level(town), "Mine Town has bonetag T and is not a branch");
+    let valley = g.w.dungeon.find_special("valley").expect("valley");
+    assert!(!g.no_bones_level(valley), "Valley is Gehennom 1 with bonetag V");
+}
+
+#[test]
+fn starvation_kills_without_draining_hp() {
+    // Vanilla 5.0 `eat.c`: once nutrition < -(100+10*Con), `done(STARVING)`
+    // with no `losehp`. The tombstone can still show full HP.
+    let mut g = arena("Valkyrie", &["---", "|@|", "---"]);
+    let hp = g.w.hero.hp;
+    let con = g.w.hero.attr(nethack_content::Attribute::Con);
+    g.w.hero.nutrition = -(100 + 10 * con) - 1;
+    let mut over = false;
+    for _ in 0..40 {
+        let Ok(out) = g.submit(Command::Rest) else { break };
+        if let TurnState::GameOver(end) = &out.state {
+            assert_eq!(end.kind, crate::command::EndKind::Died);
+            assert_eq!(end.cause, "starvation");
+            over = true;
+            break;
+        }
+    }
+    assert!(over, "should die of starvation");
+    assert_eq!(g.w.hero.hp, hp, "vanilla starvation does not drain HP");
 }

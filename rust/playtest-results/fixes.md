@@ -1,8 +1,8 @@
-# Fixes from the first playtest round
+# Fixes from the playtest rounds
 
 Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
 
-The workspace is green at 338 tests (322 in the engine); `tests/playtest_fixes.rs` holds the regression tests for this round.
+The workspace is green at 351 tests (335 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
 
 ## Fixed
 
@@ -27,6 +27,12 @@ The workspace is green at 338 tests (322 in the engine); `tests/playtest_fixes.r
 | Weapons | Alternate-weapon slot (`uswapwep`): starting kits ready a secondary, `x` / `#swap` exchanges it with the primary, wielding the alternate swaps, inventory shows “alternate weapon; not wielded”. | |
 | Falling | Trap doors, holes, and digging through the floor use `Arrival::Falling`: `d(max(dist, 1), 6)` HP (`Maybe_Half_Phys`), killer “falling down a mine shaft”, matching `do_fall_dmg` / `goto_level(..., falling=TRUE)`. | |
 | Levelport | Uncontrolled `level_tele()` prints `You materialize on a different level!` after the hop (vanilla `schedule_goto` post_msg when verbose). | |
+| Polymorph | Blessed potion uses `POLY_CONTROLLED\|POLY_LOW_CTRL` (prompt, no system shock); `breakarm`/`sliparm` drop the cloak instead of destroying it; `golemhp()` and `mtimedone *= ulevel/mlvl`; worn ring of polymorph fires `!rn2(100)` per turn; `Which ring-finger, Right or Left?`; pet zap uses `y_monnam` ("Your kitten"). | |
+| Chat | Oracle empty purse is "You have no gold."; `#chat` at an empty square is silent; walls print "It's like talking to a wall." | |
+| Shops | Robbery prints "You escaped the shop without paying!" before the stole line. | |
+| Traps | Hole is "There's a gaping hole under you!"; trap doors keep "A trap door opens up under you!" (no extra "You fall through a hole!"). | |
+| Wands | Wand/spell of opening or locking on a chest/box uses `boxlock()` ("Klick!" / "Klunk!"). | |
+| Bones | `no_bones_level()` matches vanilla 5.0: untagged specials (Castle) skip; tagged specials (Oracle `O`, Mine Town `T`, Valley `V`) are eligible unless the level is a multiway branch with `dlevel > 1`, the dungeon bottom, or the invocation. | |
 
 ## Not bugs (vanilla does the same)
 
@@ -37,10 +43,13 @@ The workspace is green at 338 tests (322 in the engine); `tests/playtest_fixes.r
 - Negative HP on the death status line — vanilla shows it too.
 - A lit doorway seen down a corridor with nothing mapped around it — vanilla's line-of-sight allows this.
 - `#dip` offers bare hands only when they are slippery (to wash them), not always.
+- Starvation kills at full HP — vanilla `eat.c` calls `done(STARVING)` once nutrition is below `-(100+10*Con)` with no `losehp`.
 
 ## Still open
 
-- Lanes still not reached in play: Sokoban, Quest, Oracle, Medusa, Castle/drawbridge, Gehennom/endgame, robbery and Kops, bones, a successful polymorph (starting poly wands were uncharged in round 1).
+- Lanes still not reached in play: Sokoban, Quest, Medusa, Castle/drawbridge, Gehennom/endgame, bones *load* in a later game (create on ordinary levels worked; tagged specials were skipped until this pass).
+- Reached in round 3 and now fixed above: Oracle chat, shop theft wording, polymorph, hole/chest messages, bones eligibility on tagged specials.
+- Not implemented, and the realistic skip to Castle/Valley: teleport control does not yet ask `To what level do you want to teleport?` (`level_tele()`).
 
 ## Replays
 

@@ -2,17 +2,19 @@
 
 **Start here.** This folder is the review pile for the agent playtests.
 
+Round 1 findings and the later fix list are in [summary.md](summary.md) and [fixes.md](fixes.md). Current `agent-N.md` files are the latest round for that slot (round 3 overwrites the lane report; older text is in git).
+
 | File | What it is |
 |---|---|
-| [summary.md](summary.md) | **Combined findings from every agent — read this first** |
+| [summary.md](summary.md) | Combined findings from round 1 — read this first |
 | [fixes.md](fixes.md) | What was fixed, what turned out to be vanilla behavior, and what is still open |
-| [agent-1.md](agent-1.md) | Early game and roles |
-| [agent-2.md](agent-2.md) | Shops and economy |
-| [agent-3.md](agent-3.md) | Dungeon features and liquids |
-| [agent-4.md](agent-4.md) | Mines, Sokoban, and Quest |
-| [agent-5.md](agent-5.md) | Magic, items, and polymorph |
-| [agent-6.md](agent-6.md) | Castle, Gehennom, and endgame |
-| [agent-7.md](agent-7.md) | Saves, bones, and the vanilla importer |
+| [agent-1.md](agent-1.md) | Sokoban (round 3) |
+| [agent-2.md](agent-2.md) | Oracle (round 3) |
+| [agent-3.md](agent-3.md) | Quest (round 3) |
+| [agent-4.md](agent-4.md) | Polymorph (round 3) |
+| [agent-5.md](agent-5.md) | Shop theft, Kops, Minetown (round 3) |
+| [agent-6.md](agent-6.md) | Castle and drawbridge (round 3) |
+| [agent-7.md](agent-7.md) | Gehennom and bones (round 3) |
 
 Each `agent-N/` folder holds that agent's transcripts (`transcript.log`, `commands.txt`, `last.txt`, `last.json`) and any saves or bones it made.
 

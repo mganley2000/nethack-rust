@@ -217,15 +217,40 @@ impl Bones {
 }
 
 impl Game {
+    /// `no_bones_level()`: specials without a `bonetag`, dungeons without a
+    /// tag, the bottom, untagged branch stairs, and the invocation.
+    pub(crate) fn no_bones_level(&self, key: crate::world::LevelKey) -> bool {
+        let Some(info) = self.w.dungeon.info(key.dungeon) else { return true };
+        if info.boneid.as_ref().is_none_or(|s| s.is_empty()) {
+            return true;
+        }
+        let special = self.w.dungeon.special(key).is_some();
+        let special_tag = self.w.dungeon.special_boneid(key);
+        if special && special_tag.is_none() {
+            return true;
+        }
+        if info.levels == key.level {
+            return true;
+        }
+        // Vanilla skips every multiway branch level except dungeon level 1,
+        // even when the special itself has a `bonetag` (Oracle is Sokoban/Quest).
+        let is_branch = self.w.dungeon.branches.iter().any(|b| b.from == key || b.to == key);
+        if is_branch && key.level > 1 {
+            return true;
+        }
+        if info.hellish && key.level as i32 == info.levels as i32 - 1 {
+            return true;
+        }
+        false
+    }
+
     fn bones_allowed(&self) -> bool {
         let key = self.here();
         let lvl = self.lvl();
-        let bottom = self.w.dungeon.info(key.dungeon).is_some_and(|d| d.levels == key.level);
+        let is_branch = self.w.dungeon.branches.iter().any(|b| b.from == key || b.to == key);
         self.depth() > 1
-            && lvl.special.is_none()
-            && lvl.branch.is_none()
-            && !bottom
-            && !lvl.traps.iter().any(|t| matches!(t.kind, TrapKind::MagicPortal | TrapKind::VibratingSquare))
+            && !self.no_bones_level(key)
+            && (is_branch || !lvl.traps.iter().any(|t| matches!(t.kind, TrapKind::MagicPortal | TrapKind::VibratingSquare)))
     }
 
     /// `savebones()` after a death, with vanilla's depth-based odds.
@@ -321,7 +346,7 @@ impl Game {
     /// Use pooled bones for `key` one time in three (`getbones()`).
     pub(crate) fn try_bones_level(&mut self, key: LevelKey) -> bool {
         let Some(i) = self.w.bones_pool.iter().position(|b| b.key == key) else { return false };
-        if self.w.dungeon.special(key).is_some() || self.rng().rn2(3) != 0 {
+        if self.no_bones_level(key) || self.rng().rn2(3) != 0 {
             return false;
         }
         let bones = self.w.bones_pool.remove(i);

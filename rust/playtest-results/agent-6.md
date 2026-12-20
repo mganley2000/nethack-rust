@@ -1,127 +1,68 @@
-# Agent 6 — Castle, Gehennom, and endgame
+# Agent 6 — Castle and drawbridge (round 3)
+
+Lane: Castle / drawbridge. Goal was to enter the premapped Castle (last Doom level, around Dlvl 25–29), open the drawbridge (wand of opening, knock, or passtune), and look at storerooms / tower / wish chest if present. Played Wizard through `nethack-headless` (`cargo build` debug binary, then the same driver). Vanilla C under `src/` is the behavior reference. No engine, CLI, or content files were edited.
+
+Success criterion: actually **enter the Castle**. Doom Dlvl 4 or even Dlvl 11 without Castle is a failed lane.
 
 ## 1. Lane, seeds, roles, depth
 
-Lane: Castle, Gehennom, and endgame. Goal was to descend, fight, and exercise late-game systems if reached.
-
-| Session | Seed / source | Role | Commands | Deepest status line | Ending |
+| Session | Seed | Role | Commands | Deepest | Ending |
 |---|---|---|---|---|---|
-| `s1` | seed 1 | Valkyrie human | 300 | The Dungeons of Doom Dlvl:2, T:298, HP 17 | still alive |
-| `s1-cont` | seed 1, replay of `s1` | Valkyrie | 1200 | The Dungeons of Doom Dlvl:4, T:1199, HP 31, XL 3 | still alive |
-| `s2` | seed 2 | Barbarian human | 300 | The Dungeons of Doom Dlvl:2, T:301, HP 17 | still alive |
-| `s2-cont` | seed 2, replay of `s2` | Barbarian | 1200 | The Dungeons of Doom Dlvl:4, T:1255, HP 31, XL 2 | still alive |
-| `s3` | seed 7 | Samurai human | 1500 cap | The Dungeons of Doom Dlvl:4, T:968, HP 36 | died of illness |
-| `s4` | seed 11 | Valkyrie human | 1200 cap | The Gnomish Mines Dlvl:4, T:745, HP 0 | killed by a bugbear |
-| `import1` | `agent-monk.exportascii.gz` | Monk | 80 | The Dungeons of Doom Dlvl:1, T:66, HP 14 | still alive |
-| `import-cont` | same import, replay of `import1` | Monk | 500 | The Dungeons of Doom Dlvl:1, T:374, HP 14 | still alive; `>` on downstairs warped the hero |
-| `import-manual` | same import | Monk | short script | Dlvl:1 | inventory, pray, sit checked |
-| `stairs-up2` | seed 1 replay | Valkyrie | climb back up | returned to Dlvl:1 | still alive |
+| `r3-s191` | 191 | Wizard human | 651 | Doom **Dlvl 8**, T:609, XL 3, HP -2 | killed by an invisible hill orc |
+| `r3-s191b` | 191 | Wizard | 149 | Doom Dlvl 8, T:134, XL 1 | killed by a werejackal |
+| `r3-s191c` | 191 | Wizard | 179 | Doom Dlvl 7, T:157, XL 2 | killed by a giant ant |
+| `r3-s71c` | 71 | Wizard | 723 | Doom Dlvl 5, T:802, XL 2 | killed by a jackal |
+| `r3-s77` | 77 | Wizard | 2200 cap | Doom Dlvl 6, T:528, XL 4, HP 30 | alive; cancel-looped after T:528 |
+| `r3-s115` | 115 | Wizard | 946 | Doom Dlvl 4, T:1132 | starved |
+| `r3-s71` / `r3-s71b` / `r3-s71d` | 71 | Wizard | 80–968 | Doom Dlvl 3–4 | search/loot loops; spider / kobold zombie |
+| `r3-s115-smoke2` | 115 | Wizard | 100 | Doom Dlvl 4 | alive (2 levelports) |
+| `r3-s71-smoke2` | 71 | Wizard | 100 | Doom Dlvl 3 | alive (1 levelport) |
+| `r3-s191-smoke2` | 191 | Wizard | 120 | Doom Dlvl 7 | alive (6 digging zaps) |
+| `r3-chest` | 71 replay | Wizard | ~360 | Doom Dlvl 4 | standing on a locked chest |
 
-**Deepest point:** The Dungeons of Doom Dlvl:4 (Valkyrie seed 1, Barbarian seed 2, Samurai seed 7) and The Gnomish Mines Dlvl:4 (Valkyrie seed 11).
+Skip used (not mapping Doom 1–3):
 
-**Castle / Medusa / Gehennom / Valley / vibrating square / Sanctum / planes / Astral:** not reached.
+- Seed 71 / 77 / 115 kits: potion of confusion + scroll of teleportation. Confused-read levelported with **no fall damage** and printed `You materialize on a different level!` (1→3, 1→2 then 3, or 1→2→3).
+- Seed 191 kit: wand of digging `(0:6)`, extra healing, knock. Six downward zaps reached **Dlvl 7** in ~100 turns; each fall took HP (e.g. 12→10, then 10→8). Extra healing was drunk between falls (`HP:12(14)`).
 
-No crash, panic, or hang was observed. The headless process always exited cleanly.
+**Deepest point:** The Dungeons of Doom **Dlvl 8** (Wizard seed 191, XL 3). **Castle / drawbridge: not entered.** No `DrawbridgeWall`, no castle `level_name`, no premapped moat map, no Gehennom. Medusa was not seen.
+
+No crash, panic, or hang of the engine. Headless always exited cleanly; one bot session closed stdout after a no-turn `Z` loop (`r3-s71`).
 
 ## 2. Issues
 
-### wrong — imported save: `>` on downstairs warps to the upstairs room
+Do not re-list round-1 items from `fixes.md` unless they still happen. Stair travel lines, `The door resists!`, `Whammm!!`, fall damage, and `You materialize on a different level!` all still matched the fixes in these sessions.
 
-- Seed/role: imported Monk (`Agent`)
-- Where: `playtest-results/agent-6/import-cont/` (also attempted in that session after `import1`)
-- What happened: After exploring Dlvl:1, the hero stood on the downstairs at 74,7 (`>` visible once stepped off). Command `>` left the hero at 60,16, still Dlvl:1, with `messages: (none)`. This repeated 7 times (turns 256→257, 275→276, and later). Example: transcript around the `>` at T:256, hero 74,7 → T:257, hero 60,16.
-- Expected (vanilla): `>` on downstairs changes to Dlvl:2 and prints `You descend the stairs.` The hero should not jump back to the Dlvl:1 upstairs room.
+### wrong — wand of opening does not unlock a locked chest (`boxlock` missing)
 
-This blocked any descent from the imported save.
+- Seed/role: Wizard seed 71
+- Where: `playtest-results/agent-6/r3-chest/` (replay of `r3-s71d` through the first `#loot`, then zap)
+- Commands: stand on the chest at 71,15 (`You see here a chest.`), `#loot` → `Hmmm, it turns out to be locked.` Then `z`, `c` (wand of opening `(0:8)`), `>` (down). Turn 341→342, **messages: (none)**. `#loot` again: still `Hmmm, it turns out to be locked.` Inventory after: wand of opening **`(0:7)`**.
+- Expected (vanilla `src/zap.c` object case `WAN_OPENING` / `SPE_KNOCK` → `boxlock()` in `src/lock.c`): `Klick!`, `obj->olocked = 0`. A later `#loot` should open the box, not repeat the locked line.
+- Why it matters here: Castle’s wish chest is a **locked chest** in `dat/castle.lua`. Opening it with a wand of opening or knock is the usual post-drawbridge step. Rust `zap_vertical` handles digging/polymorph/rays only; `OPENING` falls through with no object hit. `immediate_beam` also never calls a box unlock. `use_charge` runs before the beam, so the charge is spent for nothing.
+- Knock was not zapped at this chest, but it uses the same `beam("OPENING", …)` path (`KNOCK` maps to `OPENING` in `zap.rs`).
 
-### wrong — missing stairs travel messages
-
-- Seed/role: Valkyrie seed 1
-- Where: `s1` descend at T:296→297 (`>` on Dlvl:1 downstairs); `stairs-up2` climb at T:299→300 (`<` on Dlvl:2 upstairs)
-- What happened: Level changed and the hero arrived on the matching stairs, but the message line was empty.
-- Expected (vanilla, verbose default): down → `You descend the stairs.`; up → `You climb up the stairs.`
-
-### wrong — starting HP is +1 when Constitution is 17 or more
-
-- Where: new games only
-- Observed:
-  - Valkyrie seed 1, Con 17: HP 17(17) at T:1 (`s1`)
-  - Barbarian seed 2, Con 18: HP 17(17) at T:1 (`s2`)
-  - Samurai seed 7, Con 18: HP 16(16) at T:1 (`s3`)
-  - Valkyrie seed 11, Con 15: HP 16(16) at T:1 (`s4`)
-- Expected (vanilla `newhp()`): initial HP is role infix + race infix, with **no Con adjustment**. Human infix is 2, so Valkyrie/Barbarian start at 16, Samurai at 15. Seed 11 (Con 15) matched 16; the Con 17/18 starts were one point high. Imported Monk Con 11 stayed HP 14, which matches vanilla Monk 12 + human 2.
-
-### wrong — failed door open says "The door is stuck."
-
-- Where: `s1-cont`, `s2`, `s3`, `import1`, `import-cont`
-- What happened: walking into / opening a closed door sometimes printed `The door is stuck.`
-- Expected (vanilla `doopen()`): `The door resists!`
-
-### wrong — kick-fail message is `WHAMM!!`
-
-- Where: `s2-cont` (locked/closed door on Dlvl:4, repeated kicks), `s4`, `import-cont`
-- What happened: a kick that did not break the door printed `WHAMM!!`
-- Expected (vanilla 5.0 `dokick.c`): `Whammm!!` or `Thwack!!`
-
-### wrong — doors shatter at Strength 15
-
-- Seed/role: Valkyrie seed 1, St:15
-- Where: `s1` transcript, first kick at T:6 (`As you kick the door, it shatters to pieces!`); two later shatters in the same session
-- Expected (vanilla): shatter only if `ACURR(A_STR) > 18`. Strength 15 should crash the door open (`As you kick the door, it crashes open!`) or fail, not shatter.
-
-### wrong — visible adjacent monster attack printed as `It bites!`
-
-- Where: `s3` T:602, bat at 32,7 next to hero 33,7, map shows `B`; T:769, jackal at 49,12 next to hero 49,11, map shows `d`. Also `s2-cont`, `s4`, `import-cont`.
-- Expected (vanilla `hitmu()` / `Monnam()`): `The bat bites!` / `The jackal bites!` when the monster is seen. `It bites!` is for an unseen attacker.
-
-### wrong — monster miss message drops the exclamation mark
-
-- Where: `s2-cont` `The newt misses.`; `s3` `The bat misses.` / `The fox misses.`; `s4` `The sewer rat misses.` / `The gnome lady misses.`
-- Expected (vanilla `missmu()`): `The newt misses!` (bang, not period)
-
-### wrong — tainted corpse illness is incomplete and always fatal
-
-- Seed/role: Samurai seed 7
-- Where: `s3`, Dlvl:3, T:952–968
-- What happened: eating old goblin/bat corpses printed `Ulch - that meat was tainted!` and `You feel deathly sick.` Status gained `FoodPois`. Three more tainted corpses each printed `You feel deathly sick.` again. HP stayed 36. About 16 turns later: `You die from your illness.` No recovery, and none of the illness progress messages appeared.
-- Expected (vanilla):
-  - after `Ulch...`: `You feel deathly sick.` only on first illness; later helpings `You feel even worse.` / `much worse.`
-  - also `(It must have died too long ago to be safe to eat.)`
-  - during the timer: `Your sickness feels worse.` / `Your sickness is severe.` / `You are at Death's door.`
-  - food poisoning (`SICK_VOMITABLE`) can recover with a Constitution check instead of always dying
-
-### wrong — unseen squeaky-board message
-
-- Where: `s1-cont`, 22 times: `You hear a distant squeak.`
-- Expected (vanilla `trap.c`): `You hear <note> squeak nearby.` or `You hear <note> squeak in the distance.`
-
-### note — squeaky-board spam
-
-- Same 22 distant-squeak messages in ~1200 turns of `s1-cont`. I did not see the trap squares, so this is only a frequency note, not a confirmed extra bug beyond the wording above.
+The locked-chest `#loot` wording itself is vanilla (`src/pickup.c`: `Hmmm, %s turns out to be locked.`).
 
 ## 3. What looked correct
 
-- New-game welcome lines, starting maps, pets (little dog / kitten / Hachi), and role titles.
-- Vi movement, `>` / `<` actually changing levels on **new** games (`s1` Dlvl:1→2; `stairs-up2` Dlvl:2→1). Arrival hides stairs under `@` until the hero steps off.
-- `>` off stairs on a new game: smoke test printed `You can't go down here.`
-- Closed doors: `The door opens.` Kick success: `As you kick the door, it crashes open!` / `... shatters to pieces!` (shatter itself is wrong at St 15; the crash-open wording matched).
-- Search: `You find a hidden door.` and `You find a hidden passage.`
-- Combat: `You miss the lichen.`, `You kill the lichen!`, `You destroy the kobold zombie!` (undead destroy wording), `The goblin hits!`, `The bugbear hits!`, `Pardon me, your little dog.`
-- Pickup: gold and single items (`$ - 22 gold pieces.`, `e - a scroll labeled FOOBIE BLETCH.`). Burden: `Your movements are slowed slightly because of your load.`
-- Hunger: `You are beginning to feel hungry.`, `This food ration is delicious!`, `You finish eating the food ration.`
-- Experience: `Welcome to experience level 2.` / `3.`
-- Engraving sense: `Something is written here in the dust.` Import graffiti: `There's some graffiti on the floor here.`
-- Mines branch: status changed to `The Gnomish Mines  Dlvl:4`. Gnome threw a thonged club; `The thonged club returns to the gnome's hand!` matched vanilla tether return. `The gnome lady shoots 2 crossbow bolts!` / `You are hit by a crossbow bolt.`
-- Gas spore: `Boom!` and `You are caught in the gas spore's explosion!`
-- Prayer prompt: `Are you sure you want to pray?`; cancel → `Never mind.`
-- Sit on imported upstairs: `You sit on the stairs.`
-- Import of `agent-monk.exportascii.gz`: Monk `Agent`, lawful, HP 14, Dlvl:1 T:5, pet Pepper, identified starting kit (gloves, robe, create-monster scroll, healing potions, food, confuse-monster book), fountain and trap visible. Inventory and spells listed correctly.
+- Wizard kits after the starting-item fix: charged marker, charged wand (opening `(0:8)`, digging `(0:6)`, cold `(0:8)`, …), two distinct rings, force bolt + a second book already in the spell list. Starting HP 12 (no Con bonus). Greeting `Hello` for Wizard.
+- Confused-read teleportation: `As you read the scroll, it disappears.` then `You materialize on a different level!` and a nearby Doom depth change, **full HP**. Stacked `2 uncursed scrolls of teleportation` (seed 115) both fired (Dlvl 1→2→3). Round-2 missing materialize line stays fixed.
+- Wand of digging down: `You dig a hole through the floor.` / `You fall through...` and `dungeon.below()` one Doom level per charge. Fall damage now applies (`Arrival::Falling`): seed 191 HP 12→10 then 10→8 on the first two drops (1d6). Extra healing raised max HP. An empty `(0:0)` wand was left after six zaps. Round-2 “no fall damage” stays fixed.
+- Stairs: `You descend the stairs.` on new games (seeds 71, 77, 115, 191). Round-1 silent stairs stay fixed.
+- Doors: `The door resists!`, `The door opens.`, `As you kick the door, it crashes open!`, `Whammm!!`. Round-1 kick/open wording stays fixed.
+- Combat/spells: `The spell hits the gecko!` / `You kill the gecko!`; force-bolt menu `Choose which spell to cast`. Invisible attacker printed `It hits!` and the death line named `an invisible hill orc` (vanilla for an unseen attacker).
+- Hunger/starvation: Wizard kits still start with no food. Seed 115 died `starvation` on Dlvl 4, T:1132, HP still 12(12). Seed 71b fainted then died to a cave spider. Score recorded.
+- Secret-door search on a dead-end upstairs room (seed 71c, Dlvl 4) eventually found a way to downstairs (`You descend the stairs.` to Dlvl 5).
+- `#loot` on a locked chest sets `lknown` and prints the vanilla locked line; it does not crash.
 
 ## 4. What I could not reach
 
-- Medusa, Castle, drawbridge, Valley of the Dead, Gehennom, invocation tools, vibrating square, Sanctum, Elemental Planes, Astral Plane, ascension.
-- Deeper than Dlvl:4 in the main dungeon, and deeper than Mines Dlvl:4.
-- Playing the imported Monk below Dlvl:1, because `>` on the downstairs warped back to the upstairs room.
-- Oracle, Sokoban, quest, shops as a dedicated check (a chest and gold were seen; shops were not entered on purpose).
+- **Castle** (premapped layout, moat, `DrawbridgeWall`, passtune, storerooms, tower wish chest). Never saw those terrains or a castle special name.
+- Opening a **drawbridge** via wand of opening, knock, or tune. Seed 71 still had opening `(0:8)` at death; seed 191 still knew knock. Neither was used on a bridge. Opening *was* used on a locked floor chest and failed (issue above).
+- Medusa (a few levels above Castle), Gehennom / Valley (left to agent 7), invocation, Sanctum, Planes, Astral, ascension.
+- Deeper than Doom Dlvl 8. Mid-dungeon XL 1–4 Wizards died to orcs/ants/jackals/starvation or stalled exploring before Castle depth (~25–29).
 
-Sessions and transcripts live under `playtest-results/agent-6/`.
+The skip beat round 1’s “stuck on Dlvl 4” (levelport in 4 turns, six digs to Dlvl 7), but this lane still **did not enter the Castle**.
+
+Scripts / logs: `playtest-results/agent-6/play_castle.py`, `probe_kits.py`, `r3-s*-bot.log`, `r3-*-summary.json`. Transcripts: `r3-s191/`, `r3-s191b/`, `r3-s191c/`, `r3-s71c/`, `r3-s77/`, `r3-s115/`, `r3-chest/`, plus smokes.

@@ -368,6 +368,8 @@ fn rings_of_levitation_lift_the_hero() {
     let mut g = arena("Valkyrie", ROOM);
     let r = give(&mut g, "RIN_LEVITATION", Buc::Uncursed);
     let out = submit(&mut g, Command::PutOn(Some(r)));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("Which ring-finger")));
+    let out = choose(&mut g, Choice::Text("l".into())).unwrap();
     assert!(said(&out, "You start to float in the air!"));
     assert!(messages(&out).iter().any(|m| m.contains("(on left hand)")), "{:?}", messages(&out));
     assert!(g.levitating());
@@ -381,6 +383,7 @@ fn cursed_rings_stay_on() {
     let mut g = arena("Valkyrie", ROOM);
     let r = give(&mut g, "RIN_TELEPORTATION", Buc::Cursed);
     submit(&mut g, Command::PutOn(Some(r)));
+    choose(&mut g, Choice::Text("l".into())).unwrap();
     let out = submit(&mut g, Command::Remove(Some(r)));
     assert!(said(&out, "You can't.  It is cursed."));
     assert_eq!(g.w.hero.equipment.left_ring, Some(r));

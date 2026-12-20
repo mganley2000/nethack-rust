@@ -347,7 +347,12 @@ impl Game {
             "POT_POLYMORPH" => {
                 self.msg("You feel a little strange.");
                 if !self.hero_has(Property::Unchanging) {
-                    self.polyself();
+                    // Blessed + original form: `POLY_CONTROLLED|POLY_LOW_CTRL`.
+                    if blessed && self.w.hero.polymorph.is_none() {
+                        self.polyself_with(true, true);
+                    } else {
+                        self.polyself();
+                    }
                 }
             }
             _ => {
