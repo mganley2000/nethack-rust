@@ -10,6 +10,7 @@ mod items_combat;
 mod levels;
 mod monster_gaps;
 mod monster_items;
+mod playtest_fixes;
 mod roles;
 mod saves;
 mod scaffold;

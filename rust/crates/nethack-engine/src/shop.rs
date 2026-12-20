@@ -325,6 +325,7 @@ impl Game {
                 credit: 0,
                 following: false,
                 follow_msg_turn: 0,
+                visits: 0,
             });
         }
         let g = self.kind_of("GOLD_PIECE");
@@ -487,7 +488,12 @@ impl Game {
             self.msg("\"Invisible customers are not welcome!\"");
             return;
         }
-        self.msg(format!("Hello, {}!  Welcome to {name}'s {}!", self.w.hero.name, kind.name()));
+        let visits = self.keeper_state(k).map_or(0, |s| s.visits);
+        if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+            s.visits += 1;
+        }
+        let again = if visits > 0 { " again" } else { "" };
+        self.msg(format!("\"{}, {}!  Welcome{again} to {name}'s {}!\"", self.hello(true), self.w.hero.name, kind.name()));
         let digger = self.w.hero.inventory.iter().any(|o| self.is_kind(*o, "PICK_AXE") || self.is_kind(*o, "DWARVISH_MATTOCK"));
         if digger {
             self.msg(format!("{name} says: \"Will you please leave your pick-axe outside?\""));

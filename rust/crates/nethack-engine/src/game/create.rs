@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use nethack_content::{Blessing, Catalog, ObjectClass, Property};
+use nethack_content::{Blessing, Catalog, ObjectClass, Property, StartingItem};
 use serde::{Deserialize, Serialize};
 
 use super::{Game, GameFlags, TurnOutcome, World, NORMAL_SPEED};
@@ -12,7 +12,7 @@ use crate::entity::Buc;
 use crate::geom::Grid;
 use crate::hero::{Alignment, Equipment, Gender, Hero, KnownSpell, Properties, QuestStatus};
 use crate::identify::Discoveries;
-use crate::ids::Store;
+use crate::ids::{ObjectId, Store};
 use crate::rng::Rng;
 use crate::world::{Dungeon, DungeonSpec, LevelKey};
 
@@ -103,6 +103,11 @@ const INV_SUBS: &[(&str, &str, &str)] = &[
     ("gnome", "BOW", "CROSSBOW"),
     ("gnome", "ARROW", "CROSSBOW_BOLT"),
 ];
+
+/// `nocreate`..`nocreate4`: random kit items that would duplicate or
+/// combine too well with one already given.
+#[derive(Default)]
+struct NoCreate([Option<String>; 4]);
 
 /// Intrinsics a role or race has from experience level 1 (`attrib.c`).
 fn starting_intrinsics(role: &str, race: &str) -> Vec<Property> {
@@ -206,9 +211,11 @@ impl Game {
             attrs[i] += 1;
             points -= 1;
         }
-        let hp = role.hp.init_fix + race.hp.init_fix + rng.rnd(role.hp.init_rnd.max(1)) * (role.hp.init_rnd > 0) as i32;
-        let con = attrs[nethack_content::Attribute::Con as usize];
-        let hp = hp + if con >= 17 { 1 } else { 0 };
+        // `newhp()`: no Constitution adjustment for initial hit points.
+        let hp = role.hp.init_fix
+            + race.hp.init_fix
+            + if role.hp.init_rnd > 0 { rng.rnd(role.hp.init_rnd) } else { 0 }
+            + if race.hp.init_rnd > 0 { rng.rnd(race.hp.init_rnd) } else { 0 };
         let pw = role.energy.init_fix
             + race.energy.init_fix
             + if role.energy.init_rnd > 0 { rng.rnd(role.energy.init_rnd) } else { 0 }
@@ -324,113 +331,302 @@ impl Game {
         if let Some(l) = g.level_mut(start) {
             l.visited = true;
         }
+        // `welcome()`: sex is shown unless the role's name or allowed sexes imply it.
+        let show_gender = role.female_name.is_none() && role.allowed_genders.len() == 2;
         let title = format!(
-            "{} {} {} {}",
+            "{}{} {} {}",
             alignment.name(),
-            if gender == Gender::Female { "female" } else { "male" },
+            if !show_gender { "" } else if gender == Gender::Female { " female" } else { " male" },
             race.adjective,
             if gender == Gender::Female { role.female_name.clone().unwrap_or(role.name.clone()) } else { role.name.clone() }
         );
-        g.msg(format!("Hello {}, welcome to NetHack!  You are a {title}.", cfg.name));
+        let hello = g.hello(false);
+        g.msg(format!("{hello} {}, welcome to NetHack!  You are a {title}.", cfg.name));
         g.update_vision();
         let out = g.outcome();
         Ok((g, out))
     }
 
+    /// `u_init_role()`, `u_init_race()`, and `u_init_skills_discoveries()`.
     fn starting_inventory(&mut self) {
         let role = self.cat.roles[self.w.hero.role].clone();
         let race = self.cat.races[self.w.hero.race].noun.clone();
-        for item in &role.starting_inventory {
-            let qty = if item.quantity_max > item.quantity_min {
-                self.rng().rn1(item.quantity_max - item.quantity_min + 1, item.quantity_min)
-            } else {
-                item.quantity_min
-            };
-            let kind = match &item.object {
-                Some(id) => {
-                    let id = INV_SUBS.iter().find(|(r, from, _)| *r == race && from == id).map_or(id.as_str(), |s| s.2);
-                    match self.cat.object_id(id) {
-                        Some(k) => k,
-                        None => continue,
-                    }
-                }
-                None => match self.random_starting_object(item.class) {
-                    Some(k) => k,
-                    None => continue,
-                },
-            };
-            let def = self.cat.object(kind).clone();
-            let id = self.make_object(kind, false);
-            {
-                let o = self.obj_mut(id).expect("new object");
-                o.quantity = if def.mergeable { qty.max(1) } else { 1 };
-                if let Some(spe) = item.spe {
-                    o.spe = spe;
-                }
-                o.buc = match item.blessing {
-                    Blessing::Blessed => Buc::Blessed,
-                    Blessing::Cursed => Buc::Cursed,
-                    Blessing::Uncursed | Blessing::Random => Buc::Uncursed,
-                };
-                o.known = true;
-                o.buc_known = true;
-                o.desc_known = true;
-                o.contents.clear();
-            }
-            self.w.discoveries.learn(kind);
-            if def.id == "MAGIC_MARKER" {
-                if let Some(o) = self.obj_mut(id) {
-                    o.spe = 18 + (o.spe - 18).max(1);
-                }
-            }
-            let held = self.give_hero(id);
-            if def.class == ObjectClass::Spbook {
-                if !self.w.hero.spells.iter().any(|s| s.book == kind) {
-                    self.w.hero.spells.push(KnownSpell { book: kind, retention: 20000 });
-                }
-            }
-            let eq = &self.w.hero.equipment;
-            match def.class {
-                ObjectClass::Weapon if eq.weapon.is_none() && !def.ammo && def.skill.is_some() => {
-                    self.w.hero.equipment.weapon = Some(held);
-                }
-                ObjectClass::Weapon if def.ammo && eq.quiver.is_none() => self.w.hero.equipment.quiver = Some(held),
-                ObjectClass::Weapon if eq.quiver.is_none() && def.mergeable && self.w.hero.equipment.weapon != Some(held) => {
-                    self.w.hero.equipment.quiver = Some(held)
-                }
-                ObjectClass::Armor => {
-                    let _ = self.equip_armor_silently(held);
-                }
-                _ => {}
-            }
-        }
+        let item = |object: &str, class: ObjectClass, spe: Option<i32>, qty: i32, blessing: Blessing| StartingItem {
+            object: Some(object.to_string()),
+            class,
+            spe,
+            quantity_min: qty,
+            quantity_max: qty,
+            blessing,
+        };
+        let tool = |object: &str, spe: i32| vec![item(object, ObjectClass::Tool, Some(spe), 1, Blessing::Uncursed)];
         let gold = match role.name.as_str() {
             "Healer" => self.rng().rn1(1000, 1001) as i64,
             "Tourist" => self.rng().rnd(1000) as i64,
             _ => 0,
         };
+        let mut nocreate = NoCreate::default();
+        let mut kit = role.starting_inventory.clone();
+        if role.name == "Barbarian" && self.rng().rn2(100) < 50 {
+            for i in kit.iter_mut() {
+                match i.object.as_deref() {
+                    Some("TWO_HANDED_SWORD") => i.object = Some("BATTLE_AXE".into()),
+                    Some("AXE") => i.object = Some("SHORT_SWORD".into()),
+                    _ => {}
+                }
+            }
+        }
+        self.ini_inv(&kit, &race, &mut nocreate);
+        let r = |g: &mut Game, n: i32| g.rng().rn2(n) == 0;
+        let extra: Option<Vec<StartingItem>> = match role.name.as_str() {
+            "Archeologist" => {
+                if r(self, 10) {
+                    Some(tool("TIN_OPENER", 0))
+                } else if r(self, 4) {
+                    Some(tool("OIL_LAMP", 1))
+                } else if r(self, 5) {
+                    Some(tool("MAGIC_MARKER", 19))
+                } else {
+                    None
+                }
+            }
+            "Barbarian" | "Valkyrie" => r(self, 6).then(|| tool("OIL_LAMP", 1)),
+            "Healer" => r(self, 25).then(|| tool("OIL_LAMP", 1)),
+            "Monk" => {
+                let book = ["SPE_HEALING", "SPE_PROTECTION", "SPE_CONFUSE_MONSTER"][(self.rng().rn2(90) / 30) as usize];
+                self.ini_inv(&[item(book, ObjectClass::Spbook, None, 1, Blessing::Blessed)], &race, &mut nocreate);
+                if r(self, 4) {
+                    Some(tool("MAGIC_MARKER", 19))
+                } else if r(self, 10) {
+                    Some(tool("OIL_LAMP", 1))
+                } else {
+                    None
+                }
+            }
+            "Priest" => {
+                if r(self, 5) {
+                    Some(tool("MAGIC_MARKER", 19))
+                } else if r(self, 10) {
+                    Some(tool("OIL_LAMP", 1))
+                } else {
+                    None
+                }
+            }
+            "Rogue" | "Samurai" | "Wizard" => r(self, 5).then(|| tool("BLINDFOLD", 0)),
+            "Tourist" => {
+                if r(self, 25) {
+                    Some(tool("TIN_OPENER", 0))
+                } else if r(self, 25) {
+                    Some(tool("LEASH", 0))
+                } else if r(self, 25) {
+                    Some(tool("TOWEL", 0))
+                } else if r(self, 20) {
+                    Some(tool("MAGIC_MARKER", 19))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some(extra) = extra {
+            self.ini_inv(&extra, &race, &mut nocreate);
+        }
+        match race.as_str() {
+            "elf" if matches!(role.name.as_str(), "Priest" | "Wizard") => {
+                const INSTRUMENTS: [&str; 6] = ["WOODEN_FLUTE", "TOOLED_HORN", "WOODEN_HARP", "BELL", "BUGLE", "LEATHER_DRUM"];
+                let pick = INSTRUMENTS[self.rng().rn2(6) as usize];
+                self.ini_inv(&tool(pick, 0), &race, &mut nocreate);
+            }
+            "orc" if role.name != "Wizard" => {
+                let food = StartingItem { object: None, class: ObjectClass::Food, spe: None, quantity_min: 2, quantity_max: 2, blessing: Blessing::Uncursed };
+                self.ini_inv(&[food], &race, &mut nocreate);
+            }
+            _ => {}
+        }
         self.give_hero_gold(gold);
+
+        let inventory = self.w.hero.inventory.clone();
+        for id in inventory {
+            self.ini_inv_use_obj(id);
+        }
+        // `SPELL_LEV_PW(1)`: enough energy to cast the level 1 spell.
+        if !self.w.hero.spells.is_empty() && self.w.hero.pwmax < 5 {
+            self.w.hero.pw = 5;
+            self.w.hero.pwmax = 5;
+        }
     }
 
-    fn random_starting_object(&mut self, class: ObjectClass) -> Option<nethack_content::ObjectKind> {
-        const FORBIDDEN: &[&str] = &[
-            "WAN_WISHING", "RIN_LEVITATION", "RIN_AGGRAVATE_MONSTER", "RIN_HUNGER", "RIN_POLYMORPH", "RIN_TELEPORTATION",
-            "POT_HALLUCINATION", "POT_ACID", "SCR_AMNESIA", "SCR_FIRE", "SCR_BLANK_PAPER", "SPE_BLANK_PAPER", "SCR_PUNISHMENT",
-            "SCR_GENOCIDE", "WAN_NOTHING", "SPE_BOOK_OF_THE_DEAD", "AMULET_OF_STRANGULATION", "POT_SICKNESS",
-            "SCR_MAIL", "SPE_NOVEL", "TIN",
+    /// `ini_inv()`.
+    fn ini_inv(&mut self, items: &[StartingItem], race: &str, nocreate: &mut NoCreate) {
+        let mut got_sp1 = false;
+        for item in items {
+            let trquan = |g: &mut Game| {
+                if item.quantity_min == 0 {
+                    1
+                } else {
+                    item.quantity_min + g.rng().rn2(item.quantity_max - item.quantity_min + 1)
+                }
+            };
+            let mut quan = trquan(self);
+            loop {
+                let kind = match &item.object {
+                    Some(id) => match self.cat.object_id(id) {
+                        Some(k) => k,
+                        None => break,
+                    },
+                    None => {
+                        let Some(k) = self.ini_inv_mkobj_filter(item.class, got_sp1, nocreate) else { break };
+                        let def = self.cat.object(k);
+                        match def.id.as_str() {
+                            "WAN_POLYMORPH" | "RIN_POLYMORPH" | "POT_POLYMORPH" => nocreate.0[0] = Some("RIN_POLYMORPH_CONTROL".into()),
+                            "RIN_POLYMORPH_CONTROL" => {
+                                nocreate.0[0] = Some("RIN_POLYMORPH".into());
+                                nocreate.0[1] = Some("SPE_POLYMORPH".into());
+                                nocreate.0[2] = Some("POT_POLYMORPH".into());
+                            }
+                            _ => {}
+                        }
+                        if matches!(def.class, ObjectClass::Ring | ObjectClass::Spbook) {
+                            nocreate.0[3] = Some(def.id.clone());
+                        }
+                        k
+                    }
+                };
+                let id_str = self.cat.object(kind).id.clone();
+                let kind = match INV_SUBS.iter().find(|(r, from, _)| *r == race && *from == id_str) {
+                    Some((_, _, to)) => self.cat.object_id(to).unwrap_or(kind),
+                    None => kind,
+                };
+                let def = self.cat.object(kind).clone();
+                let id = self.make_object(kind, true);
+                // `mkbox_cnts()`: an initial-inventory sack starts out empty.
+                let contents = self.obj(id).map(|o| o.contents.clone()).unwrap_or_default();
+                for c in contents {
+                    self.w.objects.remove(c);
+                }
+                let chaotic = self.w.hero.alignment == Alignment::Chaotic;
+                let mut stop = false;
+                let rne = if item.spe.is_none() && def.class == ObjectClass::Ring && def.charged { self.rng().rne(3, 1) } else { 0 };
+                {
+                    let o = self.obj_mut(id).expect("new object");
+                    o.contents.clear();
+                    if def.uses_known {
+                        o.known = true;
+                    }
+                    o.desc_known = true;
+                    o.buc_known = true;
+                    if o.buc == Buc::Cursed {
+                        o.buc = Buc::Uncursed;
+                    }
+                    if o.poisoned && !chaotic {
+                        o.poisoned = false;
+                    }
+                    if matches!(def.class, ObjectClass::Weapon | ObjectClass::Tool) {
+                        o.quantity = quan;
+                        stop = true;
+                    } else if def.class == ObjectClass::Gem && matches!(def.id.as_str(), "LUCKSTONE" | "LOADSTONE" | "TOUCHSTONE") {
+                        o.quantity = 1;
+                    }
+                    match item.spe {
+                        Some(spe) => o.spe = spe,
+                        None if def.class == ObjectClass::Ring && def.charged && o.spe <= 0 => o.spe = rne,
+                        None => {}
+                    }
+                    match item.blessing {
+                        Blessing::Blessed => o.buc = Buc::Blessed,
+                        Blessing::Uncursed => o.buc = Buc::Uncursed,
+                        Blessing::Cursed => o.buc = Buc::Cursed,
+                        Blessing::Random => {}
+                    }
+                }
+                if def.id == "MAGIC_MARKER" && item.spe.is_some() {
+                    let bump = self.rng().rn2(4);
+                    if let Some(o) = self.obj_mut(id) {
+                        if o.spe < 96 {
+                            o.spe += bump;
+                        }
+                    }
+                }
+                self.give_hero(id);
+                if def.class == ObjectClass::Spbook && def.spell_level() == 1 {
+                    got_sp1 = true;
+                }
+                if stop {
+                    quan = 1;
+                }
+                quan -= 1;
+                if quan <= 0 {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// `ini_inv_mkobj_filter()`.
+    fn ini_inv_mkobj_filter(&mut self, class: ObjectClass, got_sp1: bool, nocreate: &NoCreate) -> Option<nethack_content::ObjectKind> {
+        const USELESS: &[&str] = &[
+            "WAN_WISHING", "RIN_LEVITATION", "POT_HALLUCINATION", "POT_ACID", "SCR_AMNESIA", "SCR_FIRE", "SCR_BLANK_PAPER",
+            "SPE_BLANK_PAPER", "RIN_AGGRAVATE_MONSTER", "RIN_HUNGER", "WAN_NOTHING", "SPE_NOVEL",
         ];
-        for _ in 0..50 {
+        let role = self.cat.roles[self.w.hero.role].name.clone();
+        let race = self.cat.races[self.w.hero.race].noun.clone();
+        for _ in 0..=1000 {
             let k = self.random_object_of_class(class)?;
             let def = self.cat.object(k);
-            if FORBIDDEN.contains(&def.id.as_str()) || def.unique || def.no_wish && def.class != ObjectClass::Food {
-                continue;
+            let id = def.id.as_str();
+            let rejected = USELESS.contains(&id)
+                || nocreate.0.iter().flatten().any(|n| n == id)
+                || (id == "RIN_POISON_RESISTANCE" && race == "orc")
+                || (id == "SCR_ENCHANT_WEAPON" && role == "Monk")
+                || (id == "SPE_FORCE_BOLT" && role == "Wizard")
+                || (def.class == ObjectClass::Spbook
+                    && (def.spell_level() > if got_sp1 { 3 } else { 1 } || self.restricted_spell_discipline(k)));
+            if !rejected {
+                return Some(k);
             }
-            if class == ObjectClass::Spbook && def.spell_level() > 3 {
-                continue;
-            }
-            return Some(k);
         }
-        None
+        self.cat.object_id("PANCAKE")
+    }
+
+    /// `restricted_spell_discipline()`: the role has no skill in the book's school.
+    fn restricted_spell_discipline(&self, book: nethack_content::ObjectKind) -> bool {
+        let Some(school) = self.cat.object(book).skill.as_deref() else { return true };
+        !self.cat.roles[self.w.hero.role].skills.iter().any(|(s, _)| s == school)
+    }
+
+    /// `ini_inv_use_obj()`: learn, wear, wield, and study the starting kit.
+    fn ini_inv_use_obj(&mut self, id: ObjectId) {
+        let Some(o) = self.obj(id) else { return };
+        let kind = o.kind;
+        let def = self.cat.object(kind).clone();
+        if o.known || !def.uses_known {
+            self.w.discoveries.learn(kind);
+        }
+        if def.id == "OIL_LAMP" {
+            if let Some(oil) = self.cat.object_id("POT_OIL") {
+                self.w.discoveries.learn(oil);
+            }
+        }
+        if def.class == ObjectClass::Armor {
+            let _ = self.equip_armor_silently(id);
+        }
+        let eq = &self.w.hero.equipment;
+        if def.class == ObjectClass::Weapon || matches!(def.id.as_str(), "TIN_OPENER" | "FLINT" | "ROCK") || (def.class == ObjectClass::Tool && def.skill.is_some()) {
+            let missile = def.ammo;
+            let shield_blocks = eq.shield.is_some() && def.big;
+            if missile {
+                if eq.quiver.is_none() {
+                    self.w.hero.equipment.quiver = Some(id);
+                }
+            } else if eq.weapon.is_none() && !shield_blocks {
+                self.w.hero.equipment.weapon = Some(id);
+            } else if eq.quiver.is_none() && def.mergeable {
+                self.w.hero.equipment.quiver = Some(id);
+            }
+        }
+        if def.class == ObjectClass::Spbook && def.id != "SPE_BLANK_PAPER" && !self.w.hero.spells.iter().any(|s| s.book == kind) {
+            self.w.hero.spells.push(KnownSpell { book: kind, retention: 20000 });
+        }
     }
 
     fn make_starting_pet(&mut self) {

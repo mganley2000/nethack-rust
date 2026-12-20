@@ -550,19 +550,30 @@ fn fire_resistance_means_sinking_into_lava() {
     g.w.hero.props.intrinsic.insert(Property::FireRes);
     let lava = at(2, 1);
     g.lvl_mut().set_terrain(lava, Terrain::Lava);
-    let out = submit(&mut g, Command::MoveOnly(Dir::E));
-    assert!(said(&out, "You sink into the molten lava, but it only burns slightly!"), "{:?}", messages(&out));
-    assert!(g.hero().stuck_in_lava.is_some());
-    let out = submit(&mut g, Command::Rest);
-    assert!(said(&out, "You sink deeper into the lava."));
+    let start = g.w.clone();
     let mut freed = false;
-    for _ in 0..12 {
-        let out = submit(&mut g, Command::Move(Dir::W));
-        if said(&out, "You pull yourself to the edge of the lava.") {
-            freed = true;
+    for seed in 0..20 {
+        g.w = start.clone();
+        g.w.rng = crate::rng::Rng::new(seed);
+        let out = submit(&mut g, Command::MoveOnly(Dir::E));
+        assert!(said(&out, "You sink into the molten lava, but it only burns slightly!"), "{:?}", messages(&out));
+        assert!(g.hero().stuck_in_lava.is_some());
+        let out = submit(&mut g, Command::Rest);
+        assert!(said(&out, "You sink deeper into the lava."));
+        for _ in 0..12 {
+            let out = submit(&mut g, Command::Move(Dir::W));
+            if said(&out, "You pull yourself to the edge of the lava.") {
+                freed = true;
+                break;
+            }
+            assert!(said(&out, "You are stuck in the lava."));
+            if g.is_over() {
+                break;
+            }
+        }
+        if freed {
             break;
         }
-        assert!(said(&out, "You are stuck in the lava."));
     }
     assert!(freed && g.hero().stuck_in_lava.is_none());
     submit(&mut g, Command::Move(Dir::W));

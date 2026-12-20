@@ -96,6 +96,18 @@ pub fn plural(name: &str) -> String {
 }
 
 impl Game {
+    /// `Hello()`: the role's greeting, to a shopkeeper or otherwise.
+    pub(crate) fn hello(&self, to_shopkeeper: bool) -> &'static str {
+        match self.cat.roles[self.w.hero.role].name.as_str() {
+            "Knight" => "Salutations",
+            "Samurai" if to_shopkeeper => "Irasshaimase",
+            "Samurai" => "Konnichi wa",
+            "Tourist" => "Aloha",
+            "Valkyrie" => "Velkommen",
+            _ => "Hello",
+        }
+    }
+
     /// `xname()`: the type name without quantity, BUC, or enchantment.
     pub(crate) fn xname(&self, id: ObjectId) -> String {
         let Some(o) = self.obj(id) else { return "something".into() };

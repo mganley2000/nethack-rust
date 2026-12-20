@@ -223,7 +223,7 @@ fn shopkeepers_greet_sell_and_buy() {
     assert_ne!(g.mon(keeper).unwrap().pos, at(3, 3), "a shopkeeper steps aside for customers");
     let out = submit(&mut g, Command::Move(Dir::N));
     assert_eq!(g.hero().pos, at(3, 3));
-    assert!(g.message_log().iter().any(|m| m.starts_with(&format!("Hello, Agent!  Welcome to {name}'s general store!"))), "{:?}", messages(&out));
+    assert!(g.message_log().iter().any(|m| m.contains(&format!(", Agent!  Welcome to {name}'s general store!\""))), "{:?}", messages(&out));
     let here = g.hero().pos;
     let goods = g.lvl().objects_at(here).first().copied().or_else(|| {
         let k = g.kind_of("DAGGER");

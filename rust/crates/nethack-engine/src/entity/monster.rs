@@ -38,6 +38,9 @@ pub struct ShopkeeperState {
     /// Turn of the last "Didn't you forget to pay?" (`followmsg`).
     #[serde(default)]
     pub follow_msg_turn: u64,
+    /// Times the hero has entered (`visitct`).
+    #[serde(default)]
+    pub visits: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

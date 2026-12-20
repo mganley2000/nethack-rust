@@ -155,9 +155,10 @@ impl Game {
                     self.init_tin(id);
                     self.bless_or_curse(id, 10);
                 }
-                if matches!(def.id.as_str(), "KELP_FROND" | "SPRIG_OF_WOLFSBANE" | "CLOVE_OF_GARLIC" | "APPLE" | "CARROT")
-                    && self.rng().rn2(6) == 0
-                {
+                if def.id == "KELP_FROND" {
+                    let q = self.rng().rnd(2);
+                    self.obj_mut(id).expect("obj").quantity = q;
+                } else if !matches!(def.id.as_str(), "CORPSE" | "MEAT_RING") && !def.id.starts_with("GLOB_OF_") && self.rng().rn2(6) == 0 {
                     self.obj_mut(id).expect("obj").quantity = 2;
                 }
             }
@@ -178,19 +179,25 @@ impl Game {
                         self.obj_mut(id).expect("obj").quantity = q;
                         self.bless_or_curse(id, 5);
                     }
-                    "MAGIC_MARKER" => {
+                    "MAGIC_MARKER" | "TINNING_KIT" | "EXPENSIVE_CAMERA" => {
                         let s = self.rng().rn1(70, 30);
                         self.obj_mut(id).expect("obj").spe = s;
                     }
-                    "CAN_OF_GREASE" | "TINNING_KIT" | "EXPENSIVE_CAMERA" => {
+                    "CAN_OF_GREASE" => {
                         let s = self.rng().rn1(21, 5);
                         self.obj_mut(id).expect("obj").spe = s;
                         self.bless_or_curse(id, 10);
                     }
-                    "CRYSTAL_BALL" | "HORN_OF_PLENTY" | "BAG_OF_TRICKS" => {
-                        let s = self.rng().rn1(5, 4);
+                    "CRYSTAL_BALL" => {
+                        let s = self.rng().rn1(5, 3);
+                        self.obj_mut(id).expect("obj").spe = s;
+                        self.bless_or_curse(id, 2);
+                    }
+                    "HORN_OF_PLENTY" | "BAG_OF_TRICKS" => {
+                        let s = self.rng().rn1(18, 3);
                         self.obj_mut(id).expect("obj").spe = s;
                     }
+                    "BELL_OF_OPENING" => self.obj_mut(id).expect("obj").spe = 3,
                     "MAGIC_LAMP" => {
                         self.obj_mut(id).expect("obj").spe = 1;
                         self.bless_or_curse(id, 2);

@@ -750,6 +750,7 @@ impl Builder<'_> {
                 credit: e.n("credit"),
                 following: e.flag("following"),
                 follow_msg_turn: 0,
+                visits: e.n("visitct").max(0) as u32,
             });
         }
         if let (true, Some(e)) = (r.flag("ispriest"), &v.epri) {
