@@ -4,7 +4,7 @@
 //! welcome (`final_level()`, `minion.c`, `mplayer.c`), and offering the
 //! Amulet of Yendor (`dosacrifice()`), which ends the game.
 
-use nethack_content::{MonFlag, ObjectKind, Property};
+use nethack_content::{ArtifactFlag, ArtifactKind, MonFlag, ObjectKind, Property};
 
 use crate::command::EndKind;
 use crate::entity::{Buc, MonsterRole, ObjLoc};
@@ -363,7 +363,7 @@ impl Game {
             self.msg("\"Thy desire for conflict shall be fulfilled!\"");
             for _ in 0..self.rng().rn1(3, 2) {
                 let Some(p) = self.free_spot_near(self.w.hero.pos) else { break };
-                if let Some(a) = self.make_monster(angel, p, MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: false }) {
+                if let Some(a) = self.make_monster(angel, p, MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: false, no_wait: false }) {
                     if let Some(m) = self.mon_mut(a) {
                         m.minion_align = Some(mine);
                     }
@@ -377,7 +377,7 @@ impl Game {
         self.msg("A voice whispers:");
         self.msg("\"Thou hast been worthy of me!\"");
         let Some(p) = self.free_spot_near(self.w.hero.pos) else { return };
-        let Some(a) = self.make_monster(angel, p, MakeOpts { peaceful: Some(true), asleep: Some(false), group: false, no_items: false }) else { return };
+        let Some(a) = self.make_monster(angel, p, MakeOpts { peaceful: Some(true), asleep: Some(false), group: false, no_items: false, no_wait: false }) else { return };
         let lvl = self.rng().rn1(8, 15);
         let hp = self.rng().d(lvl, 10) + 30 + self.rng().rnd(30);
         if let Some(m) = self.mon_mut(a) {
@@ -407,6 +407,19 @@ impl Game {
             self.mongets(a, "AMULET_OF_REFLECTION");
             self.m_dowear(a, true);
         }
+    }
+
+    /// `mk_artifact(otmp, A_NONE, ...)`: a not-yet-made artifact of this
+    /// base type, if there is one.
+    fn artifact_for_base(&mut self, base: &str) -> Option<ArtifactKind> {
+        let picks: Vec<ArtifactKind> = (0..self.cat.artifacts.len())
+            .map(|i| ArtifactKind(i as u16))
+            .filter(|k| {
+                let a = self.cat.artifact(*k);
+                a.base == base && !a.has(ArtifactFlag::NoGen) && !self.w.objects.iter().any(|(_, o)| o.artifact == Some(*k))
+            })
+            .collect();
+        self.rng().choose(&picks).copied()
     }
 
     /// `rnd_class()`: one object type from a range of the object table,
@@ -508,8 +521,8 @@ impl Game {
     }
 
     /// `mk_mplayer()`: a rival adventurer, endgame-strong when `special`.
-    fn mk_mplayer(&mut self, kind: nethack_content::MonsterKind, p: Pos, special: bool) -> Option<MonsterId> {
-        let id = self.make_monster(kind, p, MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: true })?;
+    pub(crate) fn mk_mplayer(&mut self, kind: nethack_content::MonsterKind, p: Pos, special: bool) -> Option<MonsterId> {
+        let id = self.make_monster(kind, p, MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: true, no_wait: false })?;
         let lvl = if special { self.rng().rn1(16, 15) } else { self.rng().rnd(16) };
         let hp = self.rng().d(lvl, 10) + if special { 30 + self.rng().rnd(30) } else { 30 };
         if let Some(m) = self.mon_mut(id) {
@@ -648,19 +661,24 @@ impl Game {
         let war_hammer = weapon == kid(self, "WAR_HAMMER");
         if let Some(wk) = weapon {
             let w = self.make_object(wk, true);
-            let spe = if special { self.rng().rn1(5, 4) } else { self.rng().rn2(4) };
+            let mut spe = if special { self.rng().rn1(5, 4) } else { self.rng().rn2(4) };
             let proof = self.rng().rn2(3) == 0;
             let def = self.cat.object(wk).clone();
-            let extra = if def.mergeable && (def.ammo || def.skill.as_deref().is_some_and(|s| s.contains("DAGGER") || s.contains("SPEAR") || s.contains("SHURIKEN"))) {
+            let artifact = if special && self.rng().rn2(2) != 0 { self.artifact_for_base(&def.id) } else { None };
+            let extra = if artifact.is_none() && def.mergeable && (def.ammo || def.skill.as_deref().is_some_and(|s| s.contains("DAGGER") || s.contains("SPEAR") || s.contains("SHURIKEN"))) {
                 self.rng().rn2(if def.skill.as_deref().is_some_and(|s| s.contains("SPEAR")) { 4 } else { 8 })
             } else {
                 0
             };
+            if artifact.is_some_and(|a| self.cat.artifact(a).id == "MAGICBANE") {
+                spe = self.rng().rnd(4);
+            }
             if let Some(x) = self.obj_mut(w) {
                 x.eroded = 0;
                 x.spe = spe;
                 x.erode_proof = proof;
                 x.quantity += extra;
+                x.artifact = artifact;
             }
             self.give_monster(w, id);
         }

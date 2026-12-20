@@ -4,6 +4,7 @@
 
 use nethack_content::{MonFlag, MonsterKind};
 
+use crate::entity::{Disguise, ObjLoc};
 use crate::game::Game;
 use crate::gen::MakeOpts;
 use crate::geom::Pos;
@@ -47,6 +48,11 @@ enum Strategy {
     Heal,
     Goal(Where, Want, Pos),
 }
+
+/// What the Wizard's double appears as (`wizapp[]`).
+const WIZARD_APPEARANCES: &[&str] = &[
+    "HUMAN", "WATER_DEMON", "VAMPIRE", "RED_DRAGON", "TROLL", "UMBER_HULK", "XORN", "XAN", "COCKATRICE", "FLOATING_EYE", "GUARDIAN_NAGA", "TRAPPER",
+];
 
 const INSULTS: &[&str] = &[
     "antic", "blackguard", "caitiff", "chucklehead", "coistrel", "craven", "cretin", "cur", "dastard", "demon fodder", "dimwit", "dolt", "fool",
@@ -441,11 +447,15 @@ impl Game {
                 let i = self.pick(INSULTS);
                 self.msg(format!("\"{mal} {i}!\""));
             }
+        } else if self.is_lminion(id) {
+            if !self.quest_random_line("angel_cuss") {
+                self.msg(format!("{name} curses at you!"));
+            }
         } else {
             let minion = self.cat.monster(m.kind).has(MonFlag::Minion);
             if self.rng().rn2(if minion { 100 } else { 5 }) == 0 {
                 self.msg(format!("{name} casts aspersions on your ancestry."));
-            } else {
+            } else if !self.quest_random_line("demon_cuss") {
                 self.msg(format!("{name} curses at you!"));
             }
         }
@@ -458,13 +468,20 @@ impl Game {
         let Some(k) = self.cat.monster_id("WIZARD_OF_YENDOR") else { return };
         let Some(p) = self.free_spot_near(self.w.hero.pos) else { return };
         self.w.uniques_made.retain(|u| *u != k);
-        let opts = MakeOpts { peaceful: Some(false), asleep: Some(false), ..Default::default() };
+        let opts = MakeOpts { peaceful: Some(false), asleep: Some(false), no_wait: true, ..Default::default() };
         let Some(clone) = self.make_monster(k, p, opts) else { return };
         if let Some(c) = self.mon_mut(clone) {
             c.tame = None;
         }
         if !self.hero_has_amulet() && self.rng().rn2(2) != 0 {
             self.mongets(clone, "FAKE_AMULET_OF_YENDOR");
+        }
+        if !self.hero_has(nethack_content::Property::ProtFromShapeChangers) {
+            let i = self.rng().rn2(WIZARD_APPEARANCES.len() as i32) as usize;
+            let look = self.cat.monster_id(WIZARD_APPEARANCES[i]);
+            if let Some(c) = self.mon_mut(clone) {
+                c.disguise = look.map(Disguise::Monster);
+            }
         }
     }
 
@@ -539,7 +556,7 @@ impl Game {
     /// changes levels.
     pub(crate) fn follows_hero(&self, id: MonsterId) -> bool {
         let Some(m) = self.mon(id) else { return false };
-        if !m.can_act() || m.trapped.is_some() {
+        if !m.can_act() || m.trapped.is_some() || m.waiting {
             return false;
         }
         if self.is_wizard(id) && self.mon_has_amulet(id) {
@@ -568,26 +585,33 @@ impl Game {
             when += 1;
         }
         let turn = self.w.turn + when;
-        self.lvl_mut().timers.push(LevelTimer { turn, kind: LevelTimerKind::Revive(corpse) });
+        let key = self.object_level(corpse).unwrap_or(self.here());
+        if let Some(l) = self.level_mut(key) {
+            l.timers.push(LevelTimer { turn, kind: LevelTimerKind::Revive(corpse) });
+        }
     }
 
-    /// `revive_mon()` for a Rider's corpse wherever it lies on this level
-    /// or in the hero's pack; a Rider kept down tries again.
+    /// `revive_corpse()` from a Rider's `revive_mon()` timer: the corpse
+    /// gets up wherever it is, even in a pack or a sack; a Rider kept down
+    /// tries again.
     pub(crate) fn revive_rider(&mut self, corpse: ObjectId) {
         let Some(o) = self.obj(corpse).cloned() else { return };
-        let Some(kind) = o.corpse_of else { return };
-        let here = self.here();
-        let (pos, carried) = match o.loc {
-            crate::entity::ObjLoc::Floor { level, pos } if level == here => (pos, false),
-            crate::entity::ObjLoc::Hero => (self.w.hero.pos, true),
-            _ => return,
+        let cname = self.xname(corpse);
+        let wielded = self.w.hero.equipment.weapon == Some(corpse);
+        let mut container = None;
+        let mut outer = o.loc;
+        while let ObjLoc::Contained(c) = outer {
+            container.get_or_insert(c);
+            outer = self.obj(c).map_or(ObjLoc::Limbo, |x| x.loc);
+        }
+        let carrier = match outer {
+            ObjLoc::Monster(m) => Some(m),
+            _ => None,
         };
-        let spot = if !carried && self.monster_at(pos).is_none() && pos != self.w.hero.pos { Some(pos) } else { self.free_spot_near(pos) };
-        let made = spot.and_then(|p| {
-            self.w.uniques_made.retain(|u| *u != kind);
-            self.make_monster(kind, p, MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: true })
-        });
-        let Some(m) = made else {
+        let carrier_seen = carrier.is_some_and(|m| self.can_see_monster(m));
+        let carrier_name = carrier.map(|m| self.mon_nam(m)).unwrap_or_default();
+        let sack = container.map(|c| self.xname(c)).unwrap_or_default();
+        let Some(m) = self.revive(corpse, false) else {
             if self.rng().rn2(99) != 0 {
                 self.start_rider_revival(corpse);
             } else {
@@ -595,16 +619,99 @@ impl Game {
             }
             return;
         };
-        self.destroy_object(corpse);
-        if carried {
-            self.msg("You feel squirming in your backpack!");
-        } else if self.can_see(pos) || self.can_see_monster(m) {
-            let effect = match self.cat.monster(kind).id.as_str() {
-                "DEATH" => " in a whirl of spectral skulls",
-                "PESTILENCE" => " in a churning pillar of flies",
-                _ => " in a ring of withered crops",
-            };
-            self.msg(format!("{} rises from the dead{effect}!", capitalize(&self.mon_nam(m))));
+        let mpos = self.mon(m).map_or(self.w.hero.pos, |x| x.pos);
+        let seen = self.can_see_monster(m);
+        match (o.loc, container) {
+            (ObjLoc::Hero, _) if wielded => self.msg(format!("The {cname} writhes out of your grasp!")),
+            (ObjLoc::Hero, _) => self.msg("You feel squirming in your backpack!"),
+            (ObjLoc::Floor { pos, .. }, _) => {
+                if self.can_see(pos) || seen {
+                    let species = self.mon(m).map(|x| self.cat.monster(x.kind).id.clone()).unwrap_or_default();
+                    let effect = match species.as_str() {
+                        "DEATH" => " in a whirl of spectral skulls",
+                        "PESTILENCE" => " in a churning pillar of flies",
+                        "FAMINE" => " in a ring of withered crops",
+                        _ => "",
+                    };
+                    if seen {
+                        self.msg(format!("{} rises from the dead{effect}!", capitalize(&self.mon_nam(m))));
+                    } else {
+                        self.msg(format!("The {cname} disappears{effect}!"));
+                    }
+                }
+            }
+            (ObjLoc::Monster(_), _) => {
+                if self.can_see(mpos) {
+                    if carrier_seen {
+                        let verb = if seen { "revives" } else { "disappears" };
+                        self.msg(format!("Startled, {carrier_name} drops {} as it {verb}!", crate::naming::an(&cname)));
+                    } else if seen {
+                        self.msg(format!("{} suddenly appears!", capitalize(&self.mon_nam(m))));
+                    }
+                }
+            }
+            (ObjLoc::Contained(_), Some(_)) => {
+                let who = if seen { capitalize(&self.a_monnam(m)) } else { "Something".to_string() };
+                if carrier_seen {
+                    self.msg(format!("{who} writhes out of the {sack}!"));
+                } else if outer == ObjLoc::Hero {
+                    self.msg(format!("{who} writhes out of {} in your pack!", crate::naming::an(&sack)));
+                } else if matches!(outer, ObjLoc::Floor { pos, .. } if self.can_see(pos)) {
+                    self.msg(format!("{who} escapes from {}!", crate::naming::an(&sack)));
+                }
+            }
+            (ObjLoc::Buried { .. }, _) => {
+                if self.can_see(mpos) {
+                    let who = if seen { capitalize(&self.a_monnam(m)) } else { "Something".to_string() };
+                    self.msg(format!("{who} claws itself out of the ground!"));
+                } else if mpos.dist2(self.w.hero.pos) < 25 {
+                    self.msg("You hear scratching noises.");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The level an object is kept with: its floor spot or grave, or
+    /// whoever carries it or its outermost container (`obj_is_local()`).
+    pub(crate) fn object_level(&self, id: ObjectId) -> Option<crate::world::LevelKey> {
+        let mut loc = self.obj(id)?.loc;
+        loop {
+            match loc {
+                ObjLoc::Floor { level, .. } | ObjLoc::Buried { level, .. } => return Some(level),
+                ObjLoc::Hero => return Some(self.w.hero.level),
+                ObjLoc::Monster(m) => return self.mon(m).map(|x| x.level),
+                ObjLoc::Contained(c) => loc = self.obj(c)?.loc,
+                ObjLoc::Limbo => return None,
+            }
+        }
+    }
+
+    /// Timers on objects that left `from` (carried by the hero, or by a
+    /// monster that came along) go with them, so a Rider's corpse in the
+    /// pack still gets up on the new level.
+    pub(crate) fn move_object_timers(&mut self, from: crate::world::LevelKey) {
+        let Some(timers) = self.level(from).map(|l| l.timers.clone()) else { return };
+        let home = |g: &Game, kind: LevelTimerKind| match kind {
+            LevelTimerKind::Revive(o) | LevelTimerKind::Zombify(o) => g.object_level(o).filter(|k| *k != from),
+            LevelTimerKind::MeltIce(_) => None,
+        };
+        if !timers.iter().any(|t| home(self, t.kind).is_some()) {
+            return;
+        }
+        let mut stay = Vec::new();
+        for t in timers {
+            match home(self, t.kind) {
+                Some(k) => {
+                    if let Some(l) = self.level_mut(k) {
+                        l.timers.push(t);
+                    }
+                }
+                None => stay.push(t),
+            }
+        }
+        if let Some(l) = self.level_mut(from) {
+            l.timers = stay;
         }
     }
 }

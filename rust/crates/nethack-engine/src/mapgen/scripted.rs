@@ -248,10 +248,11 @@ impl Game {
         };
         let friendly = matches!(job, MonsterRole::QuestLeader | MonsterRole::QuestGuardian | MonsterRole::Oracle | MonsterRole::Watchman);
         let peaceful = spec.peaceful.or(friendly.then_some(true)).or(matches!(job, MonsterRole::QuestNemesis).then_some(false));
-        let opts = MakeOpts { peaceful, asleep: spec.asleep, group: false, no_items: !spec.inventory.is_empty() };
+        let opts = MakeOpts { peaceful, asleep: spec.asleep, group: false, no_items: !spec.inventory.is_empty(), no_wait: false };
         let Some(id) = self.make_monster(kind, pos, opts) else { return };
         if let Some(m) = self.mon_mut(id) {
             m.role = job;
+            m.waiting |= spec.waiting;
             if let Some(n) = &spec.name {
                 m.name = Some(n.clone());
             }

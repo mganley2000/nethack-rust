@@ -277,6 +277,15 @@ impl Game {
                 self.monster_bursts(&def.name, pos, def.level, &a, by);
             } else if self.leaves_corpse(m.kind) {
                 let corpse = self.make_corpse(m.kind, pos);
+                let mut traits = self.save_mtraits(&m);
+                traits.killed_by_hero |= by == Killer::Hero && m.is_tame();
+                let named = m.name.clone().filter(|_| matches!(m.role, crate::entity::MonsterRole::None));
+                if let Some(o) = self.obj_mut(corpse) {
+                    o.traits = Some(Box::new(traits));
+                    if named.is_some() {
+                        o.name = named;
+                    }
+                }
                 if self.is_rider(m.kind) {
                     self.start_rider_revival(corpse);
                 }
@@ -291,7 +300,7 @@ impl Game {
     /// Non-melee damage to a monster (rays, explosions, missiles). Returns
     /// true if it died.
     pub(crate) fn damage_monster(&mut self, id: MonsterId, dmg: i32, by: Killer) -> bool {
-        self.wake_monster(id);
+        self.wakeup(id);
         if by == Killer::Hero && self.mon(id).is_some_and(|m| m.peaceful && !m.is_tame()) {
             self.anger(id);
         }

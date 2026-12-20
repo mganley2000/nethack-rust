@@ -141,6 +141,18 @@ impl Game {
         true
     }
 
+    /// `com_pager()` on a list of alternatives: one of them, at random.
+    /// False if `quest.lua` has no such list.
+    pub(crate) fn quest_random_line(&mut self, id: &str) -> bool {
+        let Some(dat) = self.data_dir() else { return false };
+        let code = self.cat.roles[self.w.hero.role].filecode.clone();
+        let Some(lines) = crate::lua::quest_lines(&dat, &code, id) else { return false };
+        let i = if lines.len() < 2 { 0 } else { self.rng().rn2(lines.len() as i32) as usize };
+        let line = self.quest_substitute(&lines[i]);
+        self.msg(line);
+        true
+    }
+
     fn quest_say(&mut self, id: &str, fallback: String) {
         if !self.quest_message(id) {
             self.msg(fallback);

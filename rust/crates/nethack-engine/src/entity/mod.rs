@@ -3,5 +3,5 @@
 pub mod monster;
 pub mod object;
 
-pub use monster::{Monster, MonsterRole, ShopkeeperState, SpeedMod};
+pub use monster::{Disguise, Monster, MonsterRole, ShopkeeperState, SpeedMod};
 pub use object::{Buc, ObjLoc, Object};

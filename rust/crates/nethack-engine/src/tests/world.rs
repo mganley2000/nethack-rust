@@ -27,7 +27,7 @@ fn give(g: &mut Game, kind: &str) -> ObjectId {
 
 fn monster(g: &mut Game, species: &str, pos: Pos, peaceful: bool) -> MonsterId {
     let k = g.cat.monster_id(species).unwrap();
-    let id = g.make_monster(k, pos, MakeOpts { peaceful: Some(peaceful), asleep: Some(false), no_items: true, group: false }).unwrap();
+    let id = g.make_monster(k, pos, MakeOpts { peaceful: Some(peaceful), asleep: Some(false), no_items: true, group: false, no_wait: true }).unwrap();
     g.update_vision();
     id
 }

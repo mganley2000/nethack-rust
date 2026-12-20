@@ -28,7 +28,7 @@ const HALL: &[&str] = &[
 
 fn hostile(g: &mut Game, species: &str, pos: Pos) -> MonsterId {
     let k = g.cat.monster_id(species).unwrap_or_else(|| panic!("{species}"));
-    let id = g.make_monster(k, pos, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false }).unwrap();
+    let id = g.make_monster(k, pos, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true }).unwrap();
     g.update_vision();
     id
 }

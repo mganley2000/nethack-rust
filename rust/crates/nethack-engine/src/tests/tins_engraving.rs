@@ -184,7 +184,7 @@ fn attacking_from_elbereth_is_hypocritical() {
     submit(&mut g, Command::Engrave { with: Some(l), text: Some("Elbereth".into()) });
     let east = g.w.hero.pos.step(crate::geom::Dir::E);
     let k = g.cat.monster_id("JACKAL").unwrap();
-    let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false };
+    let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true };
     g.make_monster(k, east, opts).unwrap();
     g.w.hero.alignment_record = 10;
     let record = g.w.hero.alignment_record;

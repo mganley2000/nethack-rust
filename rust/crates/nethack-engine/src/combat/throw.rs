@@ -251,7 +251,7 @@ impl Game {
         if self.object_is_class(obj, ObjectClass::Food) && self.tame_with_food(id, obj) {
             return false;
         }
-        self.wake_monster(id);
+        self.wakeup(id);
         if m.peaceful && !m.is_tame() {
             self.anger(id);
         }

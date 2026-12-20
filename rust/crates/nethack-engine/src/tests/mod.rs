@@ -8,6 +8,7 @@ mod endgame;
 mod item_gaps;
 mod items_combat;
 mod levels;
+mod monster_gaps;
 mod monster_items;
 mod roles;
 mod saves;

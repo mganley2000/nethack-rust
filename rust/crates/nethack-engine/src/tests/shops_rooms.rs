@@ -45,7 +45,7 @@ fn stinking_cloud_asks_where_and_chokes() {
     assert!(matches!(&out.state, TurnState::NeedChoice(p) if matches!(p.kind, PromptKind::Position { .. })));
     let spot = g.w.hero.pos.offset(4, 0);
     let k = g.cat.monster_id("JACKAL").unwrap();
-    let jackal = g.make_monster(k, spot, crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(true), no_items: true, group: false }).unwrap();
+    let jackal = g.make_monster(k, spot, crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(true), no_items: true, group: false, no_wait: true }).unwrap();
     choose(&mut g, Choice::Pos(spot)).unwrap();
     assert!(g.gas_at(spot));
     assert!(out.view.cell(spot).is_some());

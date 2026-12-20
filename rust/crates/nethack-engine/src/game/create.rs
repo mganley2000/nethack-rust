@@ -304,6 +304,7 @@ impl Game {
             deferred: None,
             effect_took: false,
             buzz_force_miss: false,
+            in_mklev: false,
         };
 
         g.w.flags.next_attrib_check = 600;

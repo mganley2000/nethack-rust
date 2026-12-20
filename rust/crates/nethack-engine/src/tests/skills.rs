@@ -115,7 +115,7 @@ fn hits_train_the_weapon() {
     let before = g.w.hero.skills.table[&ws].advance;
     for _ in 0..30 {
         if g.monster_at(at(3, 1)).is_none() {
-            let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(true), no_items: true, group: false };
+            let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(true), no_items: true, group: false, no_wait: true };
             g.make_monster(k, at(3, 1), opts);
         }
         submit(&mut g, Command::Fight(crate::geom::Dir::E));

@@ -25,7 +25,7 @@ impl Game {
         let con = self.w.hero.attr(Attribute::Con);
         if let Some(m) = self.monster_at(target) {
             let name = self.mon_nam(m);
-            self.wake_monster(m);
+            self.wakeup(m);
             if self.mon(m).is_some_and(|mm| mm.peaceful && !mm.is_tame()) {
                 self.anger(m);
             }

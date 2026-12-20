@@ -10,7 +10,7 @@ const HALL: &[&str] = &["-----------", "|.........|", "|.@.......|", "|.........
 
 fn hostile(g: &mut Game, species: &str, pos: Pos) -> MonsterId {
     let k = g.cat.monster_id(species).unwrap_or_else(|| panic!("{species}"));
-    let id = g.make_monster(k, pos, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false }).unwrap();
+    let id = g.make_monster(k, pos, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true }).unwrap();
     g.update_vision();
     id
 }
@@ -48,7 +48,7 @@ fn soldiers_are_made_armed_and_armored() {
     let mut worn = 0;
     let mut armed = 0;
     for i in 0..8 {
-        let id = g.make_monster(k, at(1 + i, 1), MakeOpts { peaceful: Some(false), asleep: Some(true), no_items: false, group: false }).unwrap();
+        let id = g.make_monster(k, at(1 + i, 1), MakeOpts { peaceful: Some(false), asleep: Some(true), no_items: false, group: false, no_wait: true }).unwrap();
         let m = g.mon(id).unwrap().clone();
         worn += !m.worn.is_empty() as i32;
         armed += m.inventory.iter().any(|o| g.object_is_class(*o, nethack_content::ObjectClass::Weapon)) as i32;

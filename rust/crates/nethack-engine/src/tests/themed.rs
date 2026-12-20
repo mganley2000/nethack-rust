@@ -321,7 +321,7 @@ fn a_rising_drawbridge_dumps_a_monster_in_the_moat() {
     visit(&mut g, key, far);
     g.open_drawbridge(d);
     let kind = g.cat.monster_id("JACKAL").unwrap();
-    let jackal = g.make_monster(kind, d.span, MakeOpts { peaceful: Some(false), asleep: Some(true), group: false, no_items: true }).unwrap();
+    let jackal = g.make_monster(kind, d.span, MakeOpts { peaceful: Some(false), asleep: Some(true), group: false, no_items: true, no_wait: true }).unwrap();
     g.close_drawbridge(d);
     let gone = g.mon(jackal).is_none_or(|m| m.pos != d.span || m.level != key);
     assert!(gone, "the jackal drowned or jumped clear");
@@ -371,7 +371,7 @@ fn exclusions_and_non_passwall_squares_come_from_scripts() {
 fn a_magic_flute_lulls_and_a_drum_shakes_the_floor() {
     let mut g = arena("Valkyrie", &["-----------", "|.........|", "|....@....|", "|.........|", "|.........|", "-----------"]);
     let kind = g.cat.monster_id("NEWT").unwrap();
-    let newt = g.make_monster(kind, at(6, 2), MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: true }).unwrap();
+    let newt = g.make_monster(kind, at(6, 2), MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: true, no_wait: true }).unwrap();
     let flute = give(&mut g, "MAGIC_FLUTE", 3);
     let out = submit(&mut g, Command::Apply { item: Some(flute), aim: None, target: None });
     assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "Improvise?"));

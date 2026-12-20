@@ -29,7 +29,16 @@ pub enum Layout {
 impl Game {
     /// Generate `key` if it does not exist yet.
     pub(crate) fn ensure_level(&mut self, key: LevelKey) {
-        if self.level_index(key).is_some() || self.try_bones_level(key) || self.try_scripted_level(key) {
+        if self.level_index(key).is_some() {
+            return;
+        }
+        let outer = std::mem::replace(&mut self.in_mklev, true);
+        self.make_level(key);
+        self.in_mklev = outer;
+    }
+
+    fn make_level(&mut self, key: LevelKey) {
+        if self.try_bones_level(key) || self.try_scripted_level(key) {
             return;
         }
         let depth = self.w.dungeon.depth(key);

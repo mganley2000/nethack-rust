@@ -3,6 +3,7 @@
 
 use nethack_content::{Attribute, MonFlag, Property};
 
+use crate::entity::Disguise;
 use crate::game::Game;
 use crate::geom::{line, Grid, Pos, COLNO, ROWNO};
 use crate::ids::MonsterId;
@@ -76,9 +77,15 @@ impl Game {
                 if !*seen || !p.is_ok() {
                     continue;
                 }
-                let top = level.objects_at(p).first().and_then(|o| self.object_glyph(*o));
+                let mut top = level.objects_at(p).first().and_then(|o| self.object_glyph(*o));
+                let mut terrain = apparent(level, p);
+                match self.disguise_at(p) {
+                    Some(Disguise::Object { kind, species }) => top = Some(self.disguise_glyph(kind, species)),
+                    Some(Disguise::Furniture(t)) => terrain = t,
+                    _ => {}
+                }
                 let trap = level.trap_at(p).filter(|t| t.seen).map(|t| t.kind);
-                updates.push((p, Remembered { terrain: Some(apparent(level, p)), object: top, trap }));
+                updates.push((p, Remembered { terrain: Some(terrain), object: top, trap }));
             }
         }
         if let Some(level) = self.level_mut(key) {
@@ -115,7 +122,7 @@ impl Game {
         }
         let def = self.cat.monster(m.kind);
         let invisible_to_hero = m.invisible && !self.hero_has(Property::SeeInvis);
-        if !invisible_to_hero {
+        if !invisible_to_hero && !self.is_concealed(id) {
             if self.can_see(m.pos) {
                 return Some(false);
             }
@@ -161,12 +168,20 @@ impl Game {
         for id in self.monsters_here() {
             let Some(sensed) = self.sense_monster(id) else { continue };
             let m = self.mon(id).expect("monster");
-            let def = self.cat.monster(m.kind);
+            let shown = match m.disguise {
+                Some(Disguise::Monster(k)) if !sensed => Some(k),
+                _ => None,
+            };
+            let def = self.cat.monster(shown.unwrap_or(m.kind));
+            let name = match shown {
+                Some(_) => def.name.clone(),
+                None => m.name.clone().unwrap_or_else(|| self.species_name(id)),
+            };
             monsters.push(MonsterView {
                 id,
                 pos: m.pos,
                 species: def.id.clone(),
-                name: m.name.clone().unwrap_or_else(|| self.species_name(id)),
+                name,
                 symbol: def.symbol(),
                 color: def.color,
                 peaceful: m.peaceful,

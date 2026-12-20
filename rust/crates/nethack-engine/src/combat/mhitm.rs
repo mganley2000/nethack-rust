@@ -13,7 +13,7 @@ impl Game {
     pub(crate) fn monster_attacks_monster(&mut self, attacker: MonsterId, defender: MonsterId) {
         let (Some(a), Some(_)) = (self.mon(attacker).cloned(), self.mon(defender)) else { return };
         let attacks = self.cat.monster(a.kind).attacks.clone();
-        self.wake_monster(defender);
+        self.wakeup(defender);
         for (i, atk) in attacks.iter().enumerate() {
             let Some(d) = self.mon(defender).cloned() else { return };
             if !matches!(

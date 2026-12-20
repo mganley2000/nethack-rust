@@ -44,7 +44,7 @@ fn visit_empty(g: &mut Game, key: LevelKey, pos: Pos) {
 fn monster(g: &mut Game, species: &str, pos: Pos) -> crate::ids::MonsterId {
     let k = g.cat.monster_id(species).unwrap();
     g.w.uniques_made.retain(|u| *u != k);
-    g.make_monster(k, pos, MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: true }).unwrap()
+    g.make_monster(k, pos, MakeOpts { peaceful: Some(false), asleep: Some(false), group: false, no_items: true, no_wait: true }).unwrap()
 }
 
 const ROOM: &[&str] = &[

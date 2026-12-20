@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use nethack_content::{ArtifactKind, Catalog, GenFlag, MonsterKind, ObjectKind};
-use nethack_engine::entity::{Buc, Monster, MonsterRole, ObjLoc, Object, ShopkeeperState, SpeedMod};
+use nethack_engine::entity::{Buc, Disguise, Monster, MonsterRole, ObjLoc, Object, ShopkeeperState, SpeedMod};
 use nethack_engine::hero::{Alignment, Gender, KnownSpell, PolyForm, QuestStatus};
 use nethack_engine::ids::Store;
 use nethack_engine::skills::{Skill, SKILLS};
@@ -27,6 +27,13 @@ use crate::sfdata::{Record, Value};
 use crate::ImportError;
 
 const ROOMOFFSET: i64 = 3;
+
+/// `mstrategy` bit for a monster waiting for the hero (`monst.h`).
+const STRAT_WAITFORU: i64 = 0x2000_0000;
+// `m_ap_type` values.
+const M_AP_FURNITURE: i64 = 1;
+const M_AP_OBJECT: i64 = 2;
+const M_AP_MONSTER: i64 = 3;
 
 // `owornmask` bits (`prop.h`).
 const W_ARM: i64 = 0x1;
@@ -197,6 +204,31 @@ fn seen_resistances(v: i64) -> u16 {
     use nethack_engine::entity::monster::seen;
     let map = [(0x1, seen::MAGR), (0x2, seen::FIRE), (0x4, seen::COLD), (0x8, seen::SLEEP), (0x20, seen::ELEC), (0x80, seen::ACID), (0x100, seen::REFL)];
     map.iter().filter(|(bit, _)| v & bit != 0).fold(0, |acc, (_, s)| acc | s)
+}
+
+/// `m_ap_type` and `mappearance` as a [`Disguise`]; furniture is a
+/// `defsym.h` map symbol.
+fn disguise(cat: &Catalog, ap: i64, appearance: i64) -> Option<Disguise> {
+    match ap {
+        M_AP_FURNITURE => Some(Disguise::Furniture(match appearance {
+            12 => Terrain::Door(DoorState::NoDoor),
+            13 | 14 => Terrain::Door(DoorState::Open),
+            15 | 16 => Terrain::Door(DoorState::Closed),
+            25 | 29 => Terrain::Stairs { up: true },
+            26 | 30 => Terrain::Stairs { up: false },
+            27 | 31 => Terrain::Ladder { up: true },
+            28 | 32 => Terrain::Ladder { up: false },
+            33 => Terrain::Altar,
+            34 => Terrain::Grave,
+            35 => Terrain::Throne,
+            36 => Terrain::Sink,
+            37 => Terrain::Fountain,
+            _ => return None,
+        })),
+        M_AP_OBJECT if (0..cat.objects.len() as i64).contains(&appearance) => Some(Disguise::Object { kind: ObjectKind(appearance as u16), species: None }),
+        M_AP_MONSTER if (0..cat.monsters.len() as i64).contains(&appearance) => Some(Disguise::Monster(MonsterKind(appearance as u16))),
+        _ => None,
+    }
 }
 
 /// `Agent\0Mon-Hum-Fem-Law`: the name and the character it was made for.
@@ -650,6 +682,9 @@ impl Builder<'_> {
         if r.flag("isminion") {
             m.minion_align = v.emin.as_ref().map(|e| e.n("min_align") as i32);
         }
+        m.hidden = r.flag("mundetected");
+        m.waiting = r.n("mstrategy") & STRAT_WAITFORU != 0;
+        m.disguise = disguise(&self.cat, r.n("m_ap_type") & 7, r.n("mappearance"));
         m.role = self.monster_role(v, kind, room_index);
         let id = self.w.monsters.insert(m);
         self.monster_ids.insert(r.n("m_id"), id);

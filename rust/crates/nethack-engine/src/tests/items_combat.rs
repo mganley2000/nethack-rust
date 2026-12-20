@@ -25,7 +25,7 @@ fn drop_object(g: &mut Game, id: &str, pos: Pos) -> ObjectId {
 
 fn hostile(g: &mut Game, species: &str, pos: Pos) -> MonsterId {
     let k = g.cat.monster_id(species).unwrap();
-    let id = g.make_monster(k, pos, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false }).unwrap();
+    let id = g.make_monster(k, pos, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true }).unwrap();
     g.update_vision();
     id
 }

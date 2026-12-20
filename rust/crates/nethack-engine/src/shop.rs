@@ -308,7 +308,7 @@ impl Game {
         if let Some(m) = self.monster_at(post) {
             self.delete_monster(m, false);
         }
-        let Some(k) = self.make_monster(sk, post, MakeOpts { peaceful: Some(true), asleep: Some(false), no_items: true, group: false }) else {
+        let Some(k) = self.make_monster(sk, post, MakeOpts { peaceful: Some(true), asleep: Some(false), no_items: true, group: false, no_wait: false }) else {
             return false;
         };
         let names = shopkeeper_names(kind);
@@ -353,6 +353,22 @@ impl Game {
             }
         }
         true
+    }
+
+    /// `get_shop_item()`: an object class, or one specific item, from
+    /// what this kind of shop stocks.
+    pub(crate) fn shop_item_pick(&mut self, kind: ShopKind) -> Option<Result<ObjectClass, nethack_content::ObjectKind>> {
+        let mut roll = self.rng().rn2(100);
+        for (p, stock) in shop_stock(kind) {
+            if roll < *p {
+                return match stock {
+                    Stock::Class(c) => Some(Ok(*c)),
+                    Stock::Item(id) => self.cat.object_id(id).map(Err),
+                };
+            }
+            roll -= p;
+        }
+        None
     }
 
     fn shop_object(&mut self, kind: ShopKind) -> Option<ObjectId> {
@@ -558,7 +574,7 @@ impl Game {
             }
             for _ in 0..n {
                 let Some(p) = self.free_spot_near(near) else { break };
-                self.make_monster(k, p, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: false, group: false });
+                self.make_monster(k, p, MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: false, group: false, no_wait: false });
             }
         }
         self.update_vision();

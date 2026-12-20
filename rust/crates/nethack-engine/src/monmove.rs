@@ -31,10 +31,30 @@ pub(crate) enum Approach {
 }
 
 impl Game {
+    /// Wake from sleep or from waiting for the hero, as noise does.
     pub(crate) fn wake_monster(&mut self, id: MonsterId) {
         if let Some(m) = self.mon_mut(id) {
             m.asleep = false;
+            m.waiting = false;
         }
+    }
+
+    /// `wakeup()`: woken by being attacked, which also brings it out of
+    /// hiding and drops a disguise.
+    pub(crate) fn wakeup(&mut self, id: MonsterId) {
+        self.wake_monster(id);
+        if let Some(m) = self.mon_mut(id) {
+            m.hidden = false;
+        }
+        self.seemimic(id);
+    }
+
+    /// `m_canseeu()`: the hero is in the monster's line of sight and not
+    /// invisible to it.
+    pub(crate) fn m_canseeu(&self, id: MonsterId) -> bool {
+        let Some(m) = self.mon(id) else { return false };
+        let perceives = self.cat.monster(m.kind).has(MonFlag::SeeInvis);
+        (!self.hero_has(Property::Invis) || perceives) && self.clear_line(m.pos, self.w.hero.pos)
     }
 
     /// `disturb()`: a sleeping monster may notice a nearby hero.
@@ -55,7 +75,20 @@ impl Game {
 
     /// One action for a monster with movement left (`dochug()`).
     pub(crate) fn monster_turn(&mut self, id: MonsterId) {
-        let Some(m) = self.mon(id).cloned() else { return };        if m.asleep {
+        if self.hider_turn(id) {
+            return;
+        }
+        let Some(m) = self.mon(id).cloned() else { return };
+        if m.waiting {
+            if self.m_canseeu(id) || m.hp < m.hpmax {
+                if let Some(mm) = self.mon_mut(id) {
+                    mm.waiting = false;
+                }
+            } else {
+                return;
+            }
+        }
+        if m.asleep {
             self.maybe_wake(id);
             return;
         }
@@ -111,6 +144,9 @@ impl Game {
             if let Some(mm) = self.mon_mut(id) {
                 mm.flee = mm.flee.max(t);
             }
+        }
+        if def.sound == "MS_BRIBE" && m.peaceful && !m.is_tame() && m.pos.is_adjacent(hero) && self.deferred.is_none() && self.demon_talk(id) {
+            return;
         }
         if self.is_covetous(id) {
             self.tactics(id);
@@ -213,6 +249,18 @@ impl Game {
     /// `m_move()` for ordinary hostile and peaceful monsters: approach,
     /// flee, keep a ranged distance, or go after wanted items.
     fn m_move(&mut self, id: MonsterId) -> MoveStatus {
+        let Some(m) = self.mon(id).cloned() else { return MoveStatus::Died };
+        if self.hides_under(m.kind) && self.can_hide_under_pile(m.pos) && self.rng().rn2(10) != 0 {
+            return MoveStatus::Nothing;
+        }
+        let status = self.m_move_step(id);
+        if matches!(status, MoveStatus::Moved | MoveStatus::Done) {
+            self.hide_after_move(id);
+        }
+        status
+    }
+
+    fn m_move_step(&mut self, id: MonsterId) -> MoveStatus {
         let Some(m) = self.mon(id).cloned() else { return MoveStatus::Died };
         let def = self.cat.monster(m.kind).clone();
         let hero = self.w.hero.pos;

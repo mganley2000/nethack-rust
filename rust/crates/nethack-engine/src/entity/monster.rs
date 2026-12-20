@@ -1,11 +1,11 @@
 //! Monster instances (`struct monst`).
 
-use nethack_content::MonsterKind;
+use nethack_content::{MonsterKind, ObjectKind};
 use serde::{Deserialize, Serialize};
 
 use crate::geom::Pos;
 use crate::ids::ObjectId;
-use crate::world::{LevelKey, TrapKind};
+use crate::world::{LevelKey, Terrain, TrapKind};
 
 /// Jobs that give a monster behavior beyond its species.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,6 +102,34 @@ pub struct Monster {
     /// The god a minion serves (`EMIN(mon)->min_align`).
     #[serde(default)]
     pub minion_align: Option<i32>,
+    /// Hiding under an object, under water, or on the ceiling
+    /// (`mundetected`).
+    #[serde(default)]
+    pub hidden: bool,
+    /// What a mimic (or the Wizard's clone) looks like (`m_ap_type`,
+    /// `mappearance`).
+    #[serde(default)]
+    pub disguise: Option<Disguise>,
+    /// Stays put until it sees the hero or is hurt (`STRAT_WAITFORU`).
+    #[serde(default)]
+    pub waiting: bool,
+    /// Times the hero has hit this pet (`edog->abuse`).
+    #[serde(default)]
+    pub abuse: i32,
+    /// A pet the hero killed (`edog->killed_by_u`).
+    #[serde(default)]
+    pub killed_by_hero: bool,
+}
+
+/// A mimic's or a disguised monster's appearance (`M_AP_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Disguise {
+    /// An object, with the species of a fake corpse or statue.
+    Object { kind: ObjectKind, species: Option<MonsterKind> },
+    /// A door, stairs, altar, or other dungeon feature.
+    Furniture(Terrain),
+    /// Another monster.
+    Monster(MonsterKind),
 }
 
 /// `M_SEEN_*` bits for [`Monster::seen_res`].
@@ -153,6 +181,11 @@ impl Monster {
             wand_exp: false,
             seen_res: 0,
             minion_align: None,
+            hidden: false,
+            disguise: None,
+            waiting: false,
+            abuse: 0,
+            killed_by_hero: false,
         }
     }
 

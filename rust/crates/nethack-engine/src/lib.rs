@@ -25,6 +25,7 @@ pub mod game;
 pub mod gen;
 pub mod geom;
 pub mod hero;
+mod hiding;
 pub mod identify;
 pub mod ids;
 mod invocation;

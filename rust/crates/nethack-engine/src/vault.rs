@@ -275,7 +275,7 @@ impl Game {
         let Some(k) = self.cat.monster_id("GUARD") else { return };
         let before = self.lvl().terrain(p);
         self.lvl_mut().set_terrain(p, Terrain::Door(DoorState::NoDoor));
-        let opts = crate::gen::MakeOpts { peaceful: Some(true), asleep: Some(false), no_items: false, group: false };
+        let opts = crate::gen::MakeOpts { peaceful: Some(true), asleep: Some(false), no_items: false, group: false, no_wait: false };
         let Some(guard) = self.make_monster(k, p, opts) else {
             self.lvl_mut().set_terrain(p, before);
             return;

@@ -100,6 +100,11 @@ impl Game {
             o.loc = ObjLoc::Limbo;
             o.inv_letter = None;
         }
+        if let ObjLoc::Floor { level, pos } = loc {
+            if level == self.here() {
+                self.maybe_unhide_at(pos);
+            }
+        }
     }
 
     /// Put an object on top of the pile at `pos`.

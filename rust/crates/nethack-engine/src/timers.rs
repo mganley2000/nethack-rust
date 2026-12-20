@@ -106,7 +106,7 @@ impl Game {
         let Some(kind) = zombie else { return };
         let spot = if self.monster_at(pos).is_none() && self.w.hero.pos != pos { Some(pos) } else { self.free_spot_near(pos) };
         let Some(spot) = spot else { return };
-        let Some(id) = self.make_monster(kind, spot, MakeOpts { peaceful: Some(false), group: false, no_items: true, asleep: Some(false) }) else { return };
+        let Some(id) = self.make_monster(kind, spot, MakeOpts { peaceful: Some(false), group: false, no_items: true, asleep: Some(false), no_wait: false }) else { return };
         if buried {
             if self.can_see(spot) {
                 self.msg(format!("{} claws itself out of the ground!", capitalize(&crate::naming::an(&self.species_name(id)))));

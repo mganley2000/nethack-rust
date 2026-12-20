@@ -99,6 +99,12 @@ impl Game {
     /// `xname()`: the type name without quantity, BUC, or enchantment.
     pub(crate) fn xname(&self, id: ObjectId) -> String {
         let Some(o) = self.obj(id) else { return "something".into() };
+        self.xname_of(o, Some(id))
+    }
+
+    /// [`Game::xname`] for an object that may not exist in the world, such
+    /// as what a mimic pretends to be.
+    pub(crate) fn xname_of(&self, o: &crate::entity::Object, id: Option<ObjectId>) -> String {
         let def = self.cat.object(o.kind);
         let known = self.w.discoveries.is_known(&self.cat, o.kind);
         let desc = self.w.discoveries.description(o.kind).map(str::to_string);
@@ -222,7 +228,7 @@ impl Game {
             2 => format!("very {} ", erosion_word(def.material, "")),
             _ => format!("thoroughly {} ", erosion_word(def.material, "")),
         };
-        let poisoned = if def.class == ObjectClass::Weapon && o.poisoned && self.is_poisonable(id) { "poisoned " } else { "" };
+        let poisoned = if def.class == ObjectClass::Weapon && o.poisoned && id.is_some_and(|i| self.is_poisonable(i)) { "poisoned " } else { "" };
         let diluted = if def.class == ObjectClass::Potion && o.diluted { "diluted " } else { "" };
         format!("{eroded}{poisoned}{diluted}{base}")
     }

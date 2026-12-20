@@ -301,7 +301,7 @@ impl Game {
         let name = self.mon_nam(id);
         let level = if source == Source::Wand { 6 } else { self.w.hero.xlevel };
         let what = if source == Source::Wand { "wand" } else { "spell" };
-        self.wake_monster(id);
+        self.wakeup(id);
         match effect {
             "STRIKING" => {
                 if self.rng().rnd(20) < 10 + self.monster_ac(id) {

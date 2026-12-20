@@ -53,6 +53,8 @@ pub enum PendingEffect {
     DipHere { item: ObjectId },
     /// What to dip `item` into.
     DipInto { item: ObjectId },
+    /// "How much will you offer?" to a demon demanding `demand`.
+    Bribe { demon: crate::ids::MonsterId, demand: i64 },
 }
 
 fn text_prompt(text: &str) -> Prompt {
@@ -270,6 +272,7 @@ impl Game {
                 Some(Choice::Item(p)) => self.dip_into(item, p),
                 _ => self.msg("Never mind."),
             },
+            PendingEffect::Bribe { demon, demand } => self.answer_bribe(demon, demand, text),
         }
     }
 

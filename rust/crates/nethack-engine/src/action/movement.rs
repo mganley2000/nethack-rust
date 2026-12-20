@@ -53,7 +53,11 @@ impl Game {
         if !to.is_ok() {
             return Act::Free;
         }
-        if let Some(m) = self.monster_at(to) {
+        if let Some(act) = self.held_hero_moves(to) {
+            return act;
+        }
+        let overhead = self.monster_at(to).filter(|m| !force_fight && self.walks_under_hider(*m));
+        if let Some(m) = self.monster_at(to).filter(|_| overhead.is_none()) {
             return self.move_into_monster(m, dir, force_fight);
         }
         if force_fight {
@@ -72,6 +76,9 @@ impl Game {
         self.event(GameEvent::HeroMoved { from, to });
         self.adjust_hero_bubble(dir);
         self.after_hero_moved(from, to);
+        if let Some(m) = overhead.filter(|m| self.w.hero.pos == to && self.mon(*m).is_some_and(|x| x.pos == to && x.level == self.here())) {
+            self.hider_drops_on_hero(m);
+        }
         if dragging {
             self.make_helpless(2, "");
         }
@@ -194,6 +201,9 @@ impl Game {
     }
 
     fn move_into_monster(&mut self, id: MonsterId, dir: Dir, force_fight: bool) -> Act {
+        if let Some(act) = self.bump_hidden_monster(id) {
+            return act;
+        }
         let Some(m) = self.mon(id).cloned() else { return Act::Free };
         let from = self.w.hero.pos;
         if m.is_tame() && !force_fight {
@@ -284,7 +294,12 @@ impl Game {
                     self.exercise(nethack_content::Attribute::Wis, true);
                     self.interrupt();
                 }
-                _ => {}
+                Terrain::SecretDoor | Terrain::SecretCorridor => {}
+                _ => {
+                    if self.search_finds_monster(p) {
+                        return;
+                    }
+                }
             }
             let hidden = self.lvl().trap_at(p).filter(|t| !t.seen).map(|t| t.kind);
             if let Some(kind) = hidden {
@@ -499,11 +514,13 @@ impl Game {
                 }
             }
         }
+        self.move_object_timers(from);
         self.event(GameEvent::LevelChanged { from, to: dest });
         if returning {
             let away = turn.saturating_sub(self.level(dest).map_or(turn, |l| l.left_at));
             self.burn_while_away(away);
             self.fix_shop_damage();
+            self.hide_monsters_on_return();
         }
         let first_visit = self.level(dest).is_some_and(|l| !l.visited);
         if first_visit {

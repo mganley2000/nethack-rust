@@ -1,6 +1,8 @@
 //! Talking to monsters (`src/sound.c`), temple priests (`src/priest.c`),
 //! and the Oracle (`src/rumors.c`).
 
+use nethack_content::{MonFlag, MonsterClass, Property};
+
 use crate::entity::MonsterRole;
 use crate::game::{Act, Confirm, Game};
 use crate::geom::Dir;
@@ -38,6 +40,37 @@ impl Game {
         let name = capitalize(&self.mon_nam(m));
         let sound = self.cat.monster(mon.kind).sound.clone();
         let hostile = !mon.peaceful && !mon.is_tame();
+        match sound.as_str() {
+            "MS_BRIBE" if mon.peaceful && !mon.is_tame() => {
+                self.demon_talk(m);
+                return;
+            }
+            "MS_BRIBE" | "MS_CUSS" => {
+                if !mon.peaceful {
+                    self.cuss(m);
+                } else if self.is_lminion(m) {
+                    self.msg(format!("{name} says: \"It's not too late.\""));
+                } else {
+                    self.msg(format!("{name} says: \"We're all doomed.\""));
+                }
+                return;
+            }
+            "MS_RIDER" => {
+                let death = self.cat.monster(mon.kind).id == "DEATH";
+                if death {
+                    // The roll for a quote from the tribute file, which
+                    // isn't shipped, so it always falls through.
+                    self.rng().rn2(3);
+                }
+                if death && self.rng().rn2(10) == 0 {
+                    self.msg(format!("{name} is busy reading a copy of Sandman #8."));
+                } else {
+                    self.msg(format!("{name} says: \"Who do you think you are, War?\""));
+                }
+                return;
+            }
+            _ => {}
+        }
         let text = match sound.as_str() {
             "MS_BARK" => if hostile { "growls." } else { "barks." },
             "MS_MEW" => if mon.is_tame() { "purrs." } else if hostile { "hisses!" } else { "meows." },
@@ -57,7 +90,6 @@ impl Game {
             "MS_BONES" => "rattles noisily.",
             "MS_HOWL" => "howls.",
             "MS_MOO" => "moos.",
-            "MS_CUSS" => "curses at you!",
             "MS_SILENT" => "does not respond.",
             "MS_HUMANOID" | "MS_DWARF" | "MS_ORC" | "MS_LEADER" | "MS_GUARDIAN" => {
                 if hostile { "threatens you." } else { "talks about spelunking." }
@@ -270,5 +302,141 @@ impl Game {
             self.gain_experience(gain);
         }
         Act::Took
+    }
+
+    // ----- demons and angels (`src/minion.c`) -----
+
+    /// `is_lminion()`: a minion of a lawful god.
+    pub(crate) fn is_lminion(&self, id: MonsterId) -> bool {
+        let Some(m) = self.mon(id) else { return false };
+        let def = self.cat.monster(m.kind);
+        def.has(MonFlag::Minion) && m.minion_align.unwrap_or(def.alignment.signum()) > 0
+    }
+
+    /// `Amonnam()`.
+    fn a_monnam_cap(&self, id: MonsterId) -> String {
+        capitalize(&self.a_monnam(id))
+    }
+
+    /// `demon_talk()`: a peaceful demon wants gold for safe passage. True
+    /// if it took the demon's move.
+    pub(crate) fn demon_talk(&mut self, id: MonsterId) -> bool {
+        let Some(m) = self.mon(id).cloned() else { return false };
+        let def = self.cat.monster(m.kind).clone();
+        let holy = self.w.hero.equipment.weapon.and_then(|w| self.obj(w)).and_then(|o| o.artifact).is_some_and(|a| matches!(self.cat.artifact(a).id.as_str(), "EXCALIBUR" | "DEMONBANE"));
+        if holy {
+            if self.can_see_monster(id) {
+                self.msg(format!("{} looks very angry.", self.a_monnam_cap(id)));
+            } else {
+                self.msg("You feel tension building.");
+            }
+            if let Some(mm) = self.mon_mut(id) {
+                mm.peaceful = false;
+                mm.tame = None;
+            }
+            return false;
+        }
+        self.interrupt();
+        if def.has(MonFlag::Prince) && m.invisible {
+            let unseen = !self.can_see_monster(id);
+            if let Some(mm) = self.mon_mut(id) {
+                mm.invisible = false;
+            }
+            if unseen && self.can_see_monster(id) {
+                self.msg(format!("{} appears before you.", self.a_monnam_cap(id)));
+            }
+        }
+        let deaf = self.hero_has(Property::Deaf);
+        if self.cat.monster(self.hero_species()).class == MonsterClass::Demon {
+            if !deaf {
+                let kin = if self.w.hero.gender == crate::hero::Gender::Female { "Sister" } else { "Brother" };
+                self.msg(format!("{} says, \"Good hunting, {kin}.\"", self.a_monnam_cap(id)));
+            } else if self.can_see_monster(id) {
+                self.msg(format!("{} seems to say something.", self.a_monnam_cap(id)));
+            }
+            if !self.teleport_blocked() {
+                self.teleport_monster(id);
+            }
+            return true;
+        }
+        let cash = self.hero_gold();
+        let at_home = self.w.dungeon.info(self.here().dungeon).is_some_and(|d| d.hellish) as i64;
+        let coaligned = self.w.hero.alignment.value().signum() == def.alignment.signum();
+        let mut demand = cash * (self.rng().rnd(80) as i64 + 20 * at_home) / (100 * (1 + coaligned as i64));
+        if demand == 0 || self.w.helpless > 0 {
+            if let Some(mm) = self.mon_mut(id) {
+                mm.peaceful = false;
+            }
+            return false;
+        }
+        if self.mon_has_amulet(id) || deaf {
+            demand = cash + self.rng().rn1(1000, 125) as i64;
+        }
+        if deaf {
+            if self.can_see_monster(id) {
+                self.msg(format!("{} seems to be demanding something.", self.a_monnam_cap(id)));
+            }
+            self.msg(format!("{} gets angry...", self.a_monnam_cap(id)));
+            if let Some(mm) = self.mon_mut(id) {
+                mm.peaceful = false;
+            }
+            return false;
+        }
+        let currency = if demand == 1 { "zorkmid" } else { "zorkmids" };
+        self.msg(format!("{} demands {demand} {currency} for safe passage.", self.a_monnam_cap(id)));
+        let prompt = crate::command::Prompt { text: "How much will you offer?".into(), kind: crate::command::PromptKind::Text };
+        self.ask(prompt, crate::asks::PendingEffect::Bribe { demon: id, demand });
+        true
+    }
+
+    /// `bribe()` and the end of `demon_talk()`: the hero's offer.
+    pub(crate) fn answer_bribe(&mut self, id: MonsterId, demand: i64, answer: Option<String>) {
+        if self.mon(id).is_none() {
+            return;
+        }
+        let asked: i64 = answer.as_deref().map(str::trim).and_then(|t| {
+            let end = t.char_indices().find(|(i, c)| !(c.is_ascii_digit() || (*i == 0 && *c == '-'))).map_or(t.len(), |(i, _)| i);
+            t[..end].parse().ok()
+        }).unwrap_or(0);
+        let cash = self.hero_gold();
+        let name = self.mon_nam(id);
+        let offer = if asked < 0 {
+            self.msg(format!("You try to shortchange {name}, but fumble."));
+            0
+        } else if asked == 0 {
+            self.msg("You refuse.");
+            0
+        } else if asked >= cash {
+            self.msg(format!("You give {name} all your gold."));
+            cash
+        } else {
+            let currency = if asked == 1 { "zorkmid" } else { "zorkmids" };
+            self.msg(format!("You give {name} {asked} {currency}."));
+            asked
+        };
+        if offer > 0 {
+            let paid = self.take_hero_gold(offer);
+            if let Some(k) = self.cat.object_id("GOLD_PIECE") {
+                let g = self.make_object(k, false);
+                if let Some(o) = self.obj_mut(g) {
+                    o.quantity = paid as i32;
+                }
+                self.give_monster_merged(g, id);
+            }
+        }
+        let who = self.a_monnam_cap(id);
+        let cha = self.w.hero.attr(nethack_content::Attribute::Cha);
+        if offer >= demand {
+            self.msg(format!("{who} vanishes, laughing about cowardly mortals."));
+        } else if offer > 0 && (self.rng().rnd(5 * cha) as i64) > demand - offer {
+            self.msg(format!("{who} scowls at you menacingly, then vanishes."));
+        } else {
+            self.msg(format!("{who} gets angry..."));
+            if let Some(mm) = self.mon_mut(id) {
+                mm.peaceful = false;
+            }
+            return;
+        }
+        self.delete_monster(id, false);
     }
 }

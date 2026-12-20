@@ -102,6 +102,22 @@ pub(crate) fn quest_text(dat: &Path, role_code: &str, id: &str) -> Option<String
         .or_else(|| fallback.as_deref().and_then(|f| lookup(role_code, f).or_else(|| lookup("common", f))))
 }
 
+/// A `dat/quest.lua` message that is a list of alternatives
+/// (`angel_cuss`, `demon_cuss`): the role's own list, else the common one.
+pub(crate) fn quest_lines(dat: &Path, role_code: &str, id: &str) -> Option<Vec<String>> {
+    let source = std::fs::read_to_string(dat.join("quest.lua")).ok()?;
+    let lua = Lua::new();
+    lua.load(&source).set_name("quest.lua").exec().ok()?;
+    let root: Table = lua.globals().get("questtext").ok()?;
+    let lookup = |section: &str| -> Option<Vec<String>> {
+        let sec: Table = root.get(section).ok()?;
+        let msg: Table = sec.get(id).ok()?;
+        let lines: Vec<String> = msg.sequence_values::<String>().filter_map(|v| v.ok()).collect();
+        (!lines.is_empty()).then_some(lines)
+    };
+    lookup(role_code).or_else(|| lookup("common"))
+}
+
 /// Load `dungeon.lua` from NetHack's `dat/` directory.
 pub fn load_dungeon_specs(dat: &Path) -> Result<Vec<DungeonSpec>, String> {
     let path = dat.join("dungeon.lua");

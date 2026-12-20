@@ -48,6 +48,8 @@ pub(crate) struct MonsterSpec {
     pub area: Option<Rect>,
     pub peaceful: Option<bool>,
     pub asleep: Option<bool>,
+    /// Waits for the hero to come into view (`waiting`).
+    pub waiting: bool,
     pub name: Option<String>,
     pub female: Option<bool>,
     pub invisible: bool,
@@ -1223,7 +1225,8 @@ fn monster_spec(st: &St, v: Vec<Value>) -> mlua::Result<()> {
             spec.what = tstr(t, "id").or_else(|| tstr(t, "class"));
             spec.pos = table_coord(t).map(|(x, y)| st.borrow().abs(x, y));
             spec.peaceful = tbool(t, "peaceful");
-            spec.asleep = tbool(t, "asleep").or(tbool(t, "waiting").filter(|w| *w));
+            spec.asleep = tbool(t, "asleep");
+            spec.waiting = tbool(t, "waiting").unwrap_or(false);
             spec.name = tstr(t, "name");
             spec.female = tbool(t, "female");
             spec.invisible = tbool(t, "invisible").unwrap_or(false);

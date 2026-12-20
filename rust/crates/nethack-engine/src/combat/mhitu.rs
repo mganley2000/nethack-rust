@@ -111,6 +111,10 @@ impl Game {
 
     /// `hitmu()`.
     fn monster_hits_hero(&mut self, id: MonsterId, a: &Attack, name: &str) {
+        let was_hidden = self.mon(id).is_some_and(|m| m.hidden);
+        self.hidden_attacker_found(id);
+        let found = if was_hidden { capitalize(&self.mon_nam(id)) } else { name.to_string() };
+        let name = found.as_str();
         let Some(m) = self.mon(id).cloned() else { return };
         let mut dmg = self.attack_damage(m.mlevel, a);
         if a.at == AttackType::Weapon {
@@ -202,6 +206,7 @@ impl Game {
                     self.msg("You feel very sick.");
                 }
             }
+            DamageType::Stick if !m.cancelled && self.w.hero.held_by.is_none() => self.set_ustuck(id),
             DamageType::Fire if resisted(self, Property::FireRes) => {
                 self.msg("You're not affected.");
                 dmg = 0;

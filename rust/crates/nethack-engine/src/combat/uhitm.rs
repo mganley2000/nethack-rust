@@ -66,11 +66,12 @@ impl Game {
         let Some(m) = self.mon(id).cloned() else { return };
         let def = self.cat.monster(m.kind).clone();
         self.hypocrite_check(id);
-        self.wake_monster(id);
+        self.wakeup(id);
         self.wipe_engraving_here(3);
         if m.is_tame() {
             // abuse_dog(): hitting a pet wears its loyalty thin.
             if let Some(mm) = self.mon_mut(id) {
+                mm.abuse += 1;
                 let t = mm.tame.unwrap_or(1) - 1;
                 if t <= 0 {
                     mm.tame = None;

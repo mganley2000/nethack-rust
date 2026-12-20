@@ -162,7 +162,7 @@ impl Game {
                 _ => self.random_monster_kind(false),
             };
             if let Some(k) = species {
-                self.make_monster(k, *p, MakeOpts { asleep: Some(true), peaceful: Some(false), group: false, no_items: false });
+                self.make_monster(k, *p, MakeOpts { asleep: Some(true), peaceful: Some(false), group: false, no_items: false, no_wait: false });
             }
             match kind {
                 RoomKind::Zoo => {

@@ -86,6 +86,9 @@ pub struct Object {
     /// A watered-down potion (`odiluted`).
     #[serde(default)]
     pub diluted: bool,
+    /// The monster a corpse came from, as it was when it died (`OMONST`).
+    #[serde(default)]
+    pub traits: Option<Box<crate::entity::Monster>>,
 }
 
 impl Object {
@@ -117,6 +120,7 @@ impl Object {
             poisoned: false,
             fuel: 0,
             diluted: false,
+            traits: None,
         }
     }
 

@@ -239,12 +239,14 @@ pub struct Game {
     pub(crate) effect_took: bool,
     /// The ray being fired cannot hit the hero (`buzz_force_miss()`).
     pub(crate) buzz_force_miss: bool,
+    /// A level is being generated (`in_mklev`).
+    pub(crate) in_mklev: bool,
 }
 
 impl Game {
     /// A game around restored state; vision is recomputed by the caller.
     pub(crate) fn from_world(w: World, cat: Arc<Catalog>) -> Game {
-        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false, deferred: None, effect_took: false, buzz_force_miss: false }
+        Game { cat, w, events: Vec::new(), vision: Grid::new(false), confirmed: Vec::new(), interrupted: false, deferred: None, effect_took: false, buzz_force_miss: false, in_mklev: false }
     }
 
     pub fn catalog(&self) -> &Catalog {

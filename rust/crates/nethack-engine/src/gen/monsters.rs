@@ -14,6 +14,8 @@ pub struct MakeOpts {
     /// Create the species' group too (`G_SGROUP`/`G_LGROUP`).
     pub group: bool,
     pub no_items: bool,
+    /// Never waits for the hero, whatever its species (`MM_NOWAIT`).
+    pub no_wait: bool,
 }
 
 impl MakeOpts {
@@ -166,8 +168,22 @@ impl Game {
         m.peaceful = peaceful;
         m.asleep = asleep;
         m.invisible = def.id == "STALKER" || def.id == "BLACK_LIGHT";
+        m.waiting = def.has(MonFlag::WaitForYou) && !opts.no_wait;
         let id = self.w.monsters.insert(m);
         self.place_monster(id, key, pos);
+        match def.class {
+            MonsterClass::Mimic => self.set_mimic_sym(id),
+            MonsterClass::Spider | MonsterClass::Snake if self.in_mklev => {
+                if let Some(o) = self.make_random_object(None) {
+                    self.place_here(o, pos);
+                }
+                self.hide_under(id);
+            }
+            MonsterClass::Eel if self.in_mklev => {
+                self.hide_under(id);
+            }
+            _ => {}
+        }
         if !opts.no_items {
             self.monster_gear(id);
         }
