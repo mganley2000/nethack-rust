@@ -236,10 +236,10 @@ impl Game {
             self.msg("You shudder for a moment.");
             return;
         }
-        self.change_level(dest, Arrival::Random);
-        // `schedule_goto` post_msg when verbose (the default):
-        // "You materialize on a different level!"
+        // `goto_level()` delivers the deferred teleport line before shop-leave
+        // messages (`maybe_lvltport_feedback()`).
         self.msg("You materialize on a different level!");
+        self.change_level(dest, Arrival::Random);
     }
 
     /// Answer to the teleport-control destination prompt (`level_tele()`).

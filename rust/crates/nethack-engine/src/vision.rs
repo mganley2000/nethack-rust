@@ -76,6 +76,18 @@ impl Game {
         }
     }
 
+    /// `feel_newsym()`: the hero knows this square's terrain even while blind.
+    pub(crate) fn remember_terrain(&mut self, p: Pos) {
+        let key = self.here();
+        let terrain = {
+            let level = self.lvl();
+            apparent(level, p)
+        };
+        if let Some(level) = self.level_mut(key) {
+            level.memory[p].terrain = Some(terrain);
+        }
+    }
+
     fn refresh_memory(&mut self) {
         let key = self.here();
         let mut updates: Vec<(Pos, Remembered)> = Vec::new();

@@ -366,6 +366,7 @@ impl Game {
                 if self.w.rng.rnl(20, luck) < score {
                     self.set_door(p, DoorState::Open);
                     self.msg("The door opens.");
+                    self.remember_terrain(p);
                 } else {
                     self.exercise(Attribute::Str, true);
                     self.msg("The door resists!");
@@ -425,6 +426,14 @@ impl Game {
         let here = self.w.hero.pos;
         let stair = self.lvl().stair_at(here).filter(|s| s.up == up).cloned();
         let Some(stair) = stair else {
+            if !up {
+                if let Some(trap) = self.lvl().trap_at(here).cloned() {
+                    if trap.kind.is_hole() && trap.seen {
+                        self.hero_plunge(here);
+                        return Act::Took;
+                    }
+                }
+            }
             self.msg(if up { "You can't go up here." } else { "You can't go down here." });
             return Act::Free;
         };

@@ -70,8 +70,21 @@ impl Game {
             self.msg(format!("You escape {}.", an(kind.name())));
             return;
         }
+        self.spring_trap(p, trap, false);
+    }
+
+    /// `dodown()` on a seen hole or trap door: `dotrap(..., TOOKPLUNGE)`.
+    pub(crate) fn hero_plunge(&mut self, p: Pos) {
+        let Some(trap) = self.lvl().trap_at(p).cloned() else { return };
+        self.spring_trap(p, trap, true);
+    }
+
+    fn spring_trap(&mut self, p: Pos, trap: crate::world::Trap, plunge: bool) {
+        let kind = trap.kind;
+        let sokoban = self.lvl().flags.sokoban;
         let airborne = self.levitating() || self.flying();
         let verb = if self.flying() { "fly" } else { "float" };
+        let _ = plunge;
         self.mark_trap_seen(p);
         match kind {
             TrapKind::Arrow | TrapKind::Dart => {

@@ -190,24 +190,19 @@ impl Game {
         total
     }
 
-    fn rotten_effect(&mut self) {
-        match self.rng().rn2(4) {
-            0 => {
-                self.msg("You feel rather light headed.");
-                let t = self.rng().d(2, 4);
-                self.w.hero.props.add_timeout(Property::Confusion, t);
-            }
-            1 => {
-                self.msg("Everything suddenly goes dark.");
-                let t = self.rng().d(2, 25);
-                self.w.hero.props.add_timeout(Property::Blinded, t);
-            }
-            2 => {
-                self.msg("The world spins and goes dark.");
-                let t = self.rng().rnd(10);
-                self.make_helpless(t, "You are conscious again.");
-            }
-            _ => {}
+    pub(crate) fn rotten_effect(&mut self) {
+        if self.rng().rn2(4) == 0 {
+            self.msg("You feel rather light headed.");
+            let t = self.rng().d(2, 4);
+            self.w.hero.props.add_timeout(Property::Confusion, t);
+        } else if self.rng().rn2(4) == 0 && !self.blind() {
+            self.msg("Everything suddenly goes dark.");
+            let t = self.rng().d(2, 10);
+            self.w.hero.props.add_timeout(Property::Blinded, t);
+        } else if self.rng().rn2(3) == 0 {
+            self.msg("The world spins and goes dark.");
+            let t = self.rng().rnd(10);
+            self.make_helpless(t, "You are conscious again.");
         }
     }
 

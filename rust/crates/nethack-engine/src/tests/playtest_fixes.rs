@@ -1359,3 +1359,132 @@ fn shop_thank_you_is_quoted_and_only_after_paying() {
     let name = g.keeper_name(keeper);
     assert!(said(&out, &format!("\"Thank you for shopping in {name}'s general store!\"")), "{:?}", messages(&out));
 }
+
+#[test]
+fn too_soon_prayer_at_record_zero_says_arrogant() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.alignment_record = 0;
+    g.w.hero.god_anger = 0;
+    g.w.hero.prayer_timeout = 300;
+    let mut saw = false;
+    for _ in 0..40 {
+        g.w.hero.god_anger = 2;
+        g.finish_prayer(0);
+        if g.message_log().iter().any(|m| m.contains("Thou art arrogant")) {
+            saw = true;
+            break;
+        }
+        assert!(!g.message_log().iter().any(|m| m.contains("hast strayed from the path")), "{:?}", g.message_log());
+    }
+    assert!(saw, "{:?}", g.message_log());
+}
+
+#[test]
+fn god_anger_curse_uses_malignant_aura() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let mut saw = false;
+    for _ in 0..60 {
+        g.w.hero.god_anger = 5;
+        g.finish_prayer(1);
+        let log = g.message_log();
+        if log.iter().any(|m| m.contains("malignant aura") || m.contains("Thou hast angered me")) {
+            assert!(!log.iter().any(|m| m.contains("need some help")), "{log:?}");
+            saw = true;
+            break;
+        }
+    }
+    assert!(saw, "{:?}", g.message_log());
+}
+
+#[test]
+fn partial_non_itemized_bill_does_not_thank() {
+    let (mut g, keeper) = shop_game();
+    let inside = at(1, 1);
+    g.w.hero.pos = inside;
+    let cheap = {
+        let k = g.kind_of("DAGGER");
+        let o = g.make_object(k, false);
+        g.place_here(o, inside);
+        o
+    };
+    let dear = {
+        let k = g.kind_of("TWO_HANDED_SWORD");
+        let o = g.make_object(k, false);
+        g.place_here(o, inside);
+        o
+    };
+    submit(&mut g, Command::PickUp(Some(vec![cheap, dear])));
+    let cheap_price = g.unit_price(cheap);
+    g.give_hero_gold(cheap_price);
+    submit(&mut g, Command::Pay);
+    let out = choose(&mut g, Choice::No).unwrap();
+    let name = g.keeper_name(keeper);
+    assert!(said(&out, "You bought") || g.message_log().iter().any(|m| m.starts_with("You bought")), "{:?}", messages(&out));
+    assert!(g.message_log().iter().any(|m| m.contains("gold enough to pay")), "{:?}", g.message_log());
+    assert!(!g.message_log().iter().any(|m| m.contains(&format!("Thank you for shopping in {name}"))), "{:?}", g.message_log());
+}
+
+#[test]
+fn plunging_through_a_seen_hole() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    let hole = at(2, 1);
+    g.lvl_mut().add_trap(TrapKind::Hole, hole);
+    if let Some(t) = g.lvl_mut().trap_at_mut(hole) {
+        t.seen = true;
+    }
+    let out = submit(&mut g, Command::GoDown);
+    assert!(!said(&out, "You can't go down here."), "{:?}", messages(&out));
+    assert!(g.here().level > 1 || said(&out, "gaping hole") || said(&out, "fall"), "{:?} {:?}", g.here(), messages(&out));
+}
+
+#[test]
+fn opening_a_door_while_blind_updates_memory() {
+    let mut g = arena("Wizard", &["-----", "|.@+|", "-----"]);
+    let door = at(3, 1);
+    g.lvl_mut().set_terrain(door, Terrain::Door(crate::world::DoorState::Closed));
+    g.w.hero.props.add_timeout(nethack_content::Property::Blinded, 20);
+    g.update_vision();
+    g.lvl_mut().memory[door].terrain = Some(Terrain::Door(crate::world::DoorState::Closed));
+    let out = submit(&mut g, Command::Open(Some(Dir::E)));
+    assert!(said(&out, "The door opens.") || said(&out, "The door resists!"), "{:?}", messages(&out));
+    if said(&out, "The door opens.") {
+        assert_eq!(g.lvl().memory[door].terrain, Some(Terrain::Door(crate::world::DoorState::Open)));
+    }
+}
+
+#[test]
+fn rotten_food_blindness_uses_vanilla_duration() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    let mut blinded = false;
+    for _ in 0..80 {
+        g.w.hero.props.set_timeout(nethack_content::Property::Blinded, 0);
+        g.rotten_effect();
+        let t = g.w.hero.props.timed(nethack_content::Property::Blinded);
+        if t > 0 {
+            blinded = true;
+            assert!((2..=20).contains(&t), "blind timeout {t}");
+        }
+    }
+    assert!(blinded, "never rolled the blindness branch");
+}
+
+#[test]
+fn magic_missile_kill_of_a_seen_kobold_is_not_duplicated() {
+    let mut g = arena("Wizard", &["-------", "|.....|", "|..@..|", "|.....|", "-------"]);
+    let kobold = g.cat.monster_id("KOBOLD").unwrap();
+    for id in g.monsters_here() {
+        g.delete_monster(id, false);
+    }
+    let m = g.make_monster(kobold, at(2, 2), MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true }).expect("kobold");
+    if let Some(mm) = g.mon_mut(m) {
+        mm.hp = 1;
+        mm.hpmax = 1;
+    }
+    g.update_vision();
+    let wand = give(&mut g, "WAN_MAGIC_MISSILE", 8);
+    let out = submit(&mut g, Command::Zap { item: Some(wand), aim: Some(Aim::Dir(Dir::W)), text: None });
+    let kills: Vec<_> = messages(&out).into_iter().filter(|m| m.starts_with("You kill")).collect();
+    if g.mon(m).is_none() {
+        assert_eq!(kills, vec!["You kill the kobold!".to_string()], "{:?}", messages(&out));
+    }
+}

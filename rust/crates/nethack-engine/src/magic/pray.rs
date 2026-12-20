@@ -370,7 +370,7 @@ impl Game {
         match self.rng().rn2(maxanger) {
             0 | 1 => self.msg(format!("You feel that {god} is displeased.")),
             2 | 3 => {
-                let strayed = if self.w.hero.god_anger > 0 { "hast strayed from the path" } else { "art arrogant" };
+                let strayed = if self.w.hero.alignment_record < 0 { "hast strayed from the path" } else { "art arrogant" };
                 self.msg(format!("The voice of {god} booms out:"));
                 self.msg(format!("\"Thou {strayed}, mortal.\""));
                 self.msg("\"Thou must relearn thy lessons!\"");
@@ -378,21 +378,18 @@ impl Game {
                 *wis = (*wis - 1).max(3);
                 self.lose_level(None);
             }
+            6 if self.punished().is_none() => {
+                self.msg(format!("The voice of {god} booms out:"));
+                self.msg("\"Thou hast angered me.\"");
+                self.punish(false);
+            }
             4 | 5 | 6 => {
-                self.msg(format!("You feel that {god} is displeased."));
-                let inv = self.w.hero.inventory.clone();
-                let mut cursed = 0;
-                for o in inv {
-                    if self.rng().rn2(3) == 0 {
-                        if let Some(x) = self.obj_mut(o) {
-                            x.buc = Buc::Cursed;
-                            cursed += 1;
-                        }
-                    }
+                self.msg(format!("The voice of {god} booms out:"));
+                self.msg("\"Thou hast angered me.\"");
+                if !self.blind() && !self.hero_has(Property::Antimagic) {
+                    self.msg("A black glow surrounds you.");
                 }
-                if cursed > 0 {
-                    self.msg("You feel as if you need some help.");
-                }
+                self.rndcurse();
             }
             _ => {
                 self.msg("Suddenly, a bolt of lightning strikes you!");

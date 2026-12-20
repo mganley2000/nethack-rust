@@ -987,13 +987,18 @@ impl Game {
             Some(Choice::Yes) => self.ask_pay_bill_item(k, items, 0, paid),
             Some(Choice::No) => {
                 let mut paid = paid;
+                let mut stopped = false;
                 for o in items {
                     if self.pay_one_item(k, o) {
                         paid = true;
                         self.effect_took = true;
+                    } else {
+                        // `dopayobj()` `PAY_CANT` stops a non-itemized bill.
+                        stopped = true;
+                        break;
                     }
                 }
-                if paid {
+                if paid && !stopped {
                     self.thank_shop(k);
                 }
             }

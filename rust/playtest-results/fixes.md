@@ -2,7 +2,7 @@
 
 Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
 
-The workspace is green at 382 tests (366 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
+The workspace is green at 389 tests (373 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
 
 ## Fixed
 
@@ -43,6 +43,12 @@ The workspace is green at 382 tests (366 in the engine); `tests/playtest_fixes.r
 | Shops | `p` with no gold or credit prints `You have no gold or credit.` Insufficient funds uses vanilla gold wording and stops. The thank-you line is quoted and only after a payment. Using up unpaid goods: `You owe <shk> N zorkmids for it!`. `#chat` price quotes use `doname()`, without `(for sale, ...)`. | |
 | Messages | Food-poisoning death is `poisoned by a rotted <monster> corpse`. Fruit juice / see invisible taste as `slime mold juice` (or the hallucination beverage line). Object detection: `You detect the presence of objects.` Blank paper: `unlabeled scroll`. | |
 | Headless player | `--json` look (`:`) emits a JSON snapshot whose messages are the look lines, so a JSON driver does not stall. | |
+| Prayer | Too-soon anger uses `ualign.record < 0` for “hast strayed from the path”; otherwise “art arrogant”. God-anger curse cases print `Thou hast angered me.`, a black glow, and `rndcurse()` (`You feel a malignant aura surround you.`). Case 6 punishes with a ball and chain when the hero is not already punished. | |
+| Shops | A non-itemized bill that cannot pay a later item stops (`PAY_CANT`) and does not thank the customer. | |
+| Levelport | The deferred `You materialize on a different level!` line is printed before shop-leave robbery messages. | |
+| Traps | `>` on a seen hole or trap door plunges (`dotrap(..., TOOKPLUNGE)`). | |
+| Doors | Opening a door updates remembered terrain even while blind (`feel_newsym()`). | |
+| Food | Rotten-food effects follow vanilla `rottenfood()`: confusion `!rn2(4)`, else blindness `!rn2(4) && !Blind` for `d(2,10)`, else fainting `!rn2(3)`. | |
 
 ## Not bugs (vanilla does the same)
 
@@ -59,9 +65,10 @@ The workspace is green at 382 tests (366 in the engine); `tests/playtest_fixes.r
 ## Still open
 
 - Lanes still not reached in play: Sokoban, Quest portal/home, Medusa, Castle/drawbridge, Gehennom/endgame.
-- Round 5 reached Oracle by walking (bones write/load on Doom 5) and Mine Town temple plus tag-T bones. The confused named levelport never ran: Wizard 76 has teleport control and an uncursed teleport scroll, but no starting confusion or booze.
+- Round 6 opened the confused named levelport (`castle` / `valley`) after buying or identifying confusion; vanilla `Oops...` hopped away, and the starting teleport scroll was spent.
 - Round 4 odd, not in this pass: a potion diluted twice to water can inventory as `an uncursed potion` (appearance lost).
 - Starting kits never include a cursed teleport scroll. A controlled *levelport* skip needs confusion (or a curse from play) plus teleport control. Same-level control with the seed-76 uncursed scroll asks for a square.
+- Round 6 “You kill it!” after a magic-missile kill of a seen kobold did not reproduce on a lone kobold; a continuing ray can still kill an unseen monster, which vanilla also announces as `You kill it!`.
 
 ## Replays
 
