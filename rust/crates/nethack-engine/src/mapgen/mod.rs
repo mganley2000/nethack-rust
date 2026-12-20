@@ -304,6 +304,11 @@ impl Game {
     fn room_feature(&mut self, r: usize, t: Terrain) {
         if let Some(p) = self.free_room_spot(r) {
             self.lvl_mut().set_terrain(p, t);
+            if t == Terrain::Fountain && self.rng().rn2(7) == 0 {
+                if let Some(c) = self.lvl_mut().cells.get_mut(p) {
+                    c.magic_fountain = true;
+                }
+            }
         }
     }
 

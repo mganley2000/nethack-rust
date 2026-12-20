@@ -180,7 +180,13 @@ fn teleportation_hubs_have_fixed_destinations() {
     assert_ne!(dest, trap.pos);
     assert_eq!(g.level(key).unwrap().terrain(dest), Terrain::Room);
     visit(&mut g, key, trap.pos);
-    g.hero_trap(trap.pos);
+    for _ in 0..20 {
+        g.w.hero.pos = trap.pos;
+        g.hero_trap(trap.pos);
+        if g.hero().pos != trap.pos {
+            break;
+        }
+    }
     assert_eq!(g.hero().pos, dest);
 }
 

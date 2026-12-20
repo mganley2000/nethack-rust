@@ -7,7 +7,6 @@ use crate::asks::PendingEffect;
 use crate::command::{ItemOption, Prompt, PromptKind};
 use crate::destroy::Soaked;
 use crate::entity::Buc;
-use crate::event::GameEvent;
 use crate::game::{Act, Game};
 use crate::ids::ObjectId;
 use crate::naming::{an, capitalize, plural};
@@ -64,6 +63,7 @@ impl Game {
         }
         match self.lvl().terrain(self.w.hero.pos) {
             Terrain::Fountain => Some("fountain"),
+            Terrain::Sink => Some("sink"),
             Terrain::Pool => Some("pool of water"),
             Terrain::Moat => Some("moat"),
             Terrain::Water => Some("water"),
@@ -130,8 +130,11 @@ impl Game {
             return;
         }
         self.effect_took = true;
-        if self.lvl().terrain(self.w.hero.pos) == Terrain::Fountain {
+        let t = self.lvl().terrain(self.w.hero.pos);
+        if t == Terrain::Fountain {
             self.dip_fountain(item);
+        } else if t == Terrain::Sink {
+            self.dip_sink(item);
         } else if self.w.hero.equipment.gloves == Some(item) {
             self.wash_hands();
         } else {
@@ -140,7 +143,7 @@ impl Game {
     }
 
     /// `wash_hands()`.
-    fn wash_hands(&mut self) {
+    pub(crate) fn wash_hands(&mut self) {
         let glib = self.w.hero.props.timed(Property::Glib) > 0;
         self.msg(format!("You wash your {}{}.", if self.w.hero.equipment.gloves.is_some() { "gloved " } else { "" }, "hands"));
         if glib {
@@ -198,6 +201,10 @@ impl Game {
         let ok = self.kind_id(obj);
         if pk == "POT_WATER" && self.holy_water_dip(potion, obj) {
             self.poof(potion);
+            return Act::Took;
+        }
+        if pk == "POT_POLYMORPH" || ok == "POT_POLYMORPH" {
+            self.polymorph_dip(obj, potion);
             return Act::Took;
         }
         if self.object_is_class(obj, ObjectClass::Potion) && ok != pk {
@@ -457,7 +464,6 @@ impl Game {
 
     /// `dipfountain()`.
     fn dip_fountain(&mut self, obj: ObjectId) {
-        let hero = self.w.hero.pos;
         let excalibur = self.cat.artifact_id("EXCALIBUR");
         let o = self.obj(obj).cloned().expect("dipped");
         let made = excalibur.is_some_and(|a| self.w.objects.iter().any(|(_, x)| x.artifact == Some(a)));
@@ -486,8 +492,7 @@ impl Game {
                 }
                 self.exercise(Attribute::Wis, true);
             }
-            self.lvl_mut().set_terrain(hero, Terrain::Room);
-            self.event(GameEvent::TerrainChanged { pos: hero, terrain: Terrain::Room });
+            self.fountain_vanishes();
             return;
         }
         let er = if self.w.hero.equipment.gloves == Some(obj) {
@@ -499,90 +504,6 @@ impl Game {
         if er == Soaked::Destroyed || (er != Soaked::Nothing && self.rng().rn2(2) == 0) {
             return;
         }
-        match self.rng().rnd(30) {
-            16 => {
-                if let Some(x) = self.obj_mut(obj) {
-                    x.buc = Buc::Cursed;
-                }
-            }
-            17..=20 => {
-                if self.obj(obj).is_some_and(|x| x.buc == Buc::Cursed) {
-                    if !self.blind() {
-                        self.msg("The water glows for a moment.");
-                    }
-                    if let Some(x) = self.obj_mut(obj) {
-                        x.buc = Buc::Uncursed;
-                    }
-                } else {
-                    self.msg("A feeling of loss comes over you.");
-                }
-            }
-            21 => {
-                self.msg("You unleash a water demon!");
-                if let (Some(k), Some(p)) = (self.cat.monster_id("WATER_DEMON"), self.free_spot_near(hero)) {
-                    if self.rng().rnd(100) > 80 + self.difficulty() {
-                        self.msg("Grateful for his release, he grants you a wish!");
-                        self.request_wish();
-                    } else {
-                        self.make_monster(k, p, crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), ..Default::default() });
-                    }
-                }
-            }
-            22 => {
-                let made = self.cat.monster_id("WATER_NYMPH").zip(self.free_spot_near(hero)).and_then(|(k, p)| self.make_monster(k, p, crate::gen::MakeOpts { asleep: Some(false), ..Default::default() }));
-                self.msg(if made.is_some() { "You attract a water nymph!" } else { "A large bubble rises to the surface and pops." });
-            }
-            23 => {
-                self.msg(if self.blind() { "You hear something hissing!" } else { "An endless stream of snakes pours forth!" });
-                if let Some(k) = self.cat.monster_id("WATER_MOCCASIN") {
-                    for _ in 0..self.rng().rn1(5, 2) {
-                        if let Some(p) = self.free_spot_near(hero) {
-                            self.make_monster(k, p, crate::gen::MakeOpts { peaceful: Some(false), ..Default::default() });
-                        }
-                    }
-                }
-            }
-            24 => {
-                self.msg(if self.blind() { "You feel a gem here!" } else { "You spot a gem in the sparkling waters!" });
-                if let Some(k) = self.random_object_of_class(ObjectClass::Gem) {
-                    let gem = self.make_object(k, true);
-                    self.place_here(gem, hero);
-                }
-                self.exercise(Attribute::Wis, true);
-            }
-            25 => self.msg("Water gushes forth from the overflowing fountain!"),
-            26 => self.msg("A strange tingling runs up your arm."),
-            27 => self.msg("You feel a sudden chill."),
-            28 => {
-                self.msg("An urge to take a bath overwhelms you.");
-                let money = self.hero_gold();
-                if money > 10 {
-                    let lose = (crate::steal::some_gold(self, money) / 10).max(1);
-                    self.take_hero_gold(lose);
-                    self.msg("You lost some of your gold in the fountain!");
-                    self.exercise(Attribute::Wis, false);
-                }
-            }
-            29 => {
-                let key = self.here();
-                let levels = self.w.dungeon.info(key.dungeon).map_or(1, |d| d.levels as i32);
-                let n = self.rng().rnd((levels - key.level as i32 + 1).max(1) * 2) + 5;
-                self.make_gold_at(hero, n);
-                if !self.blind() {
-                    self.msg("Far below you, you see coins glistening in the water.");
-                }
-                self.exercise(Attribute::Wis, true);
-            }
-            _ => {
-                if er == Soaked::Nothing {
-                    self.msg("Nothing seems to happen.");
-                }
-            }
-        }
-        if self.rng().rn2(3) == 0 && self.lvl().terrain(hero) == Terrain::Fountain {
-            self.lvl_mut().set_terrain(hero, Terrain::Room);
-            self.event(GameEvent::TerrainChanged { pos: hero, terrain: Terrain::Room });
-            self.msg("The fountain dries up!");
-        }
+        self.fountain_dip_luck(obj, er == Soaked::Nothing);
     }
 }

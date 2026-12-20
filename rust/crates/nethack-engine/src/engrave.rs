@@ -368,6 +368,10 @@ impl Game {
             self.msg("You would only make a small smudge on the headstone.");
             return Act::Free;
         }
+        if t == Terrain::Grave && !self.lvl().cells.get(here).is_some_and(|c| c.disturbed) {
+            self.disturb_grave(here);
+            return Act::Free;
+        }
 
         let oep = self.lvl().engraving_at(here).cloned();
         let mut setup = EngraveSetup { stylus, kind: EngraveKind::Dust, zapwand: false, post: String::new(), doblind: false, overwrite: false, text };

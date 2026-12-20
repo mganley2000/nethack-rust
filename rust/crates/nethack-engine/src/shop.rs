@@ -432,6 +432,9 @@ impl Game {
     /// The hero moved between squares: greet on entering a shop or
     /// temple, and catch thieves leaving one.
     pub(crate) fn hero_crossed(&mut self, from: Pos, to: Pos) {
+        if self.w.hero.in_water && !self.is_pool_at(to) {
+            self.pool_effects(false, None);
+        }
         let (was, now) = (self.lvl().room_at(from), self.lvl().room_at(to));
         let shop_door = |g: &Game, p: Pos| {
             g.lvl().rooms.iter().position(|r| matches!(r.kind, RoomKind::Shop(_)) && r.doors.contains(&p))

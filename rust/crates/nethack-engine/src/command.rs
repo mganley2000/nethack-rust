@@ -13,6 +13,9 @@ pub enum Command {
     Move(Dir),
     /// Attack in a direction even if nothing is visible there.
     Fight(Dir),
+    /// Step without fighting (the `m` prefix); walks into water or lava
+    /// the hero would otherwise refuse to enter.
+    MoveOnly(Dir),
     /// Wait one turn (`s` searches as well).
     Rest,
     Search,

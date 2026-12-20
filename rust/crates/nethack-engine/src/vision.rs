@@ -39,6 +39,14 @@ impl Game {
         let hero = self.w.hero.pos;
         let blind = self.blind();
         let light_radius = self.light_radius();
+        if let Some(spots) = self.underwater_vision() {
+            for p in spots {
+                vis[p] = !blind || p == hero;
+            }
+            self.vision = vis;
+            self.refresh_memory();
+            return;
+        }
         {
             let level = self.lvl();
             let boulder = |p: Pos| self.boulder_at(p).is_some() || self.gas_at(p);

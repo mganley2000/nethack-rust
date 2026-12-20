@@ -253,6 +253,11 @@ impl Game {
 
     /// `invault()`, once a turn: linger in a vault and a guard comes.
     pub(crate) fn vault_tick(&mut self) {
+        if !self.lvl().fake_corridor.is_empty() {
+            let mut fake = std::mem::take(&mut self.lvl_mut().fake_corridor);
+            self.clear_fake_corridor(&mut fake, false);
+            self.lvl_mut().fake_corridor = fake;
+        }
         let Some(vault) = self.vault_room_at(self.w.hero.pos) else {
             self.w.flags.vault_turns = 0;
             return;
@@ -402,8 +407,48 @@ impl Game {
         }
         self.move_monster(guard, next);
         self.event(crate::event::GameEvent::MonsterMoved { id: guard, from: gpos, to: next });
-        self.set_guard_state(guard, s);
         self.update_vision();
+        self.clear_fake_corridor(&mut s.fake, false);
+        self.set_guard_state(guard, s);
+    }
+
+    /// `clear_fcorr()`: close the dug passage from the vault end, stopping
+    /// at a square the hero is on or can see (unless `force`) or the
+    /// guard is on. Returns whether all of it is gone.
+    fn clear_fake_corridor(&mut self, fake: &mut Vec<(Pos, Terrain)>, force: bool) -> bool {
+        let hero = self.w.hero.pos;
+        let mut saw = false;
+        while let Some(&(p, t)) = fake.first() {
+            let ball = self.w.hero.punished.as_ref().is_some_and(|b| self.obj(b.ball).is_some_and(|o| o.loc == crate::entity::ObjLoc::Floor { level: self.here(), pos: p }));
+            if p == hero || (!force && self.clear_line(hero, p)) || ball {
+                return false;
+            }
+            if let Some(m) = self.monster_at(p) {
+                if matches!(self.mon(m).map(|x| &x.role), Some(MonsterRole::VaultGuard(_))) {
+                    return false;
+                }
+                self.teleport_monster(m);
+                if self.monster_at(p) == Some(m) {
+                    return false;
+                }
+            }
+            if self.lvl().terrain(p) == Terrain::Corridor && self.can_see(p) {
+                saw = true;
+            }
+            self.lvl_mut().set_terrain(p, t);
+            if t.is_solid() {
+                self.lvl_mut().remove_trap(p);
+            }
+            self.lvl_mut().engravings.retain(|e| e.pos != p);
+            self.lvl_mut().memory[p].terrain = Some(crate::vision::apparent(self.lvl(), p));
+            self.event(crate::event::GameEvent::TerrainChanged { pos: p, terrain: t });
+            fake.remove(0);
+        }
+        if saw {
+            self.msg("The corridor disappears.");
+        }
+        self.update_vision();
+        true
     }
 
     fn restore_fake_corridor(&mut self, s: &GuardState, keep: Pos) {
@@ -416,14 +461,17 @@ impl Game {
         self.update_vision();
     }
 
-    /// The guard's errand is over: the dug passage closes and it leaves.
+    /// The guard's errand is over and it leaves; the dug passage closes
+    /// behind the hero as it goes out of sight.
     fn guard_gone(&mut self, guard: MonsterId) {
         let seen = self.can_see_monster(guard);
         let s = self.guard_state(guard);
         self.delete_monster(guard, false);
         if let Some(s) = s {
-            let hero = self.w.hero.pos;
-            self.restore_fake_corridor(&s, hero);
+            let mut fake = std::mem::take(&mut self.lvl_mut().fake_corridor);
+            fake.extend(s.fake);
+            self.clear_fake_corridor(&mut fake, false);
+            self.lvl_mut().fake_corridor = fake;
         }
         if seen {
             self.msg("Suddenly, the guard disappears.");

@@ -412,7 +412,14 @@ fn a_vault_guard_leads_the_hero_out_once_the_gold_is_dropped() {
     assert!(g.mon(guard).is_none(), "and left once the hero was out");
     assert!(g.message_log().iter().any(|m| m == "Suddenly, the guard disappears."));
     assert!(g.mon(guard).is_none());
+    // The passage closes from the vault end once the hero can't see it.
+    g.w.hero.pos = at(1, 1);
+    g.update_vision();
+    for _ in 0..3 {
+        submit(&mut g, Command::Rest);
+    }
     assert_eq!(g.lvl().terrain(at(3, 4)), Terrain::Wall(crate::world::WallKind::Vertical), "the wall closes again");
+    assert!(g.lvl().fake_corridor.is_empty());
 }
 
 #[test]

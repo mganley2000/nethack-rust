@@ -267,6 +267,7 @@ impl Game {
             encumbrance_warned: 0,
             kills: 0,
             exercise: [0; 6],
+            in_water: false,
         };
 
         let signature = crate::save::catalog_signature(&cat);

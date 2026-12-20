@@ -13,8 +13,9 @@ impl Game {
     pub(crate) fn perform(&mut self, cmd: Command) -> Act {
         use Command::*;
         match cmd {
-            Move(d) => self.do_move(d, false),
-            Fight(d) => self.do_move(d, true),
+            Move(d) => self.do_move(d, false, false),
+            Fight(d) => self.do_move(d, true, false),
+            MoveOnly(d) => self.do_move(d, false, true),
             Rest => Act::Took,
             Search => {
                 self.search();

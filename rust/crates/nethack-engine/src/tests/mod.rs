@@ -21,6 +21,7 @@ mod themed;
 mod tins_engraving;
 mod verbs;
 mod world;
+mod world_gaps;
 
 use std::sync::Arc;
 

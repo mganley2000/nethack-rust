@@ -327,6 +327,7 @@ impl Game {
     fn run(&mut self, cmd: Command, confirmed: Vec<Confirm>) {
         self.confirmed = confirmed;
         self.interrupted = false;
+        let start = (self.here(), self.w.hero.pos);
         let act = self.perform(cmd.clone());
         if self.hold_for_effect(&cmd, act == Act::Took) {
             self.confirmed.clear();
@@ -335,7 +336,12 @@ impl Game {
         }
         match act {
             Act::Free => {}
-            Act::Took => self.end_hero_action(),
+            Act::Took => {
+                if start == (self.here(), self.w.hero.pos) && !self.is_over() {
+                    self.pool_effects(false, None);
+                }
+                self.end_hero_action();
+            }
             Act::Ask(prompt) => {
                 self.w.pending = Some(Pending { command: cmd.clone(), confirmed: self.confirmed.clone(), asking: None, effect: None });
                 self.w.state = TurnState::NeedChoice(prompt);

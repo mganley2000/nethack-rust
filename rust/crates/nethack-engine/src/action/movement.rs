@@ -31,7 +31,7 @@ impl Game {
     }
 
     /// `domove()`.
-    pub(super) fn do_move(&mut self, dir: Dir, force_fight: bool) -> Act {
+    pub(super) fn do_move(&mut self, dir: Dir, force_fight: bool, nopick: bool) -> Act {
         if let Some((kind, turns)) = self.w.hero.trapped {
             let (stuck, free) = match kind {
                 TrapKind::Pit | TrapKind::SpikedPit => ("You are still in a pit.", "You crawl to the edge of the pit."),
@@ -48,6 +48,10 @@ impl Game {
             return Act::Took;
         }
         let dir = self.confused_direction(dir);
+        let dir = match self.water_turbulence(dir) {
+            Ok(d) => d,
+            Err(act) => return act,
+        };
         let from = self.w.hero.pos;
         let to = from.step(dir);
         if !to.is_ok() {
@@ -58,6 +62,15 @@ impl Game {
         }
         let overhead = self.monster_at(to).filter(|m| !force_fight && self.walks_under_hider(*m));
         if let Some(m) = self.monster_at(to).filter(|_| overhead.is_none()) {
+            if nopick && self.can_see_monster(m) {
+                let name = self.mon_nam(m);
+                if self.mon(m).is_some_and(|x| x.peaceful || x.is_tame()) && !self.hero_has(nethack_content::Property::Halluc) {
+                    self.msg(format!("Pardon me, {name}."));
+                } else {
+                    self.msg(format!("You move right into {name}."));
+                }
+                return Act::Took;
+            }
             return self.move_into_monster(m, dir, force_fight);
         }
         if force_fight {
@@ -67,6 +80,9 @@ impl Game {
         }
         if let Err(act) = self.test_move(from, to, dir) {
             return act;
+        }
+        if self.swim_move_danger(to, nopick) {
+            return Act::Free;
         }
         if self.boulder_at(to).is_some() && !self.push_boulder(to, dir) {
             return Act::Free;
@@ -135,14 +151,6 @@ impl Game {
                     self.msg("You are carrying too much to get through.");
                     return Err(Act::Free);
                 }
-            }
-        }
-        if t.is_liquid() && !self.levitating() && !self.flying() {
-            let swims = self.hero_has(nethack_content::Property::Swimming) && t != Terrain::Lava;
-            if !swims {
-                let what = if t == Terrain::Lava { "lava" } else { "water" };
-                self.msg(format!("You avoid stepping into the {what}."));
-                return Err(Act::Free);
             }
         }
         Ok(())
@@ -237,6 +245,9 @@ impl Game {
         self.smudge_engravings(from, at);
         self.hero_crossed(from, at);
         let level = self.here();
+        if self.pool_effects(true, Some(from)) || self.is_over() {
+            return;
+        }
         if self.lvl().trap_at(at).is_some() {
             self.hero_trap(at);
             if self.here() != level || self.w.hero.pos != at || self.is_over() {
@@ -498,6 +509,7 @@ impl Game {
         self.ball_follows();
         self.w.hero.trapped = None;
         self.w.hero.held_by = None;
+        self.w.hero.in_water = false;
         self.w.occupation = None;
         if let Some(m) = self.monster_at(pos) {
             match self.free_spot_near(pos) {

@@ -14,7 +14,7 @@ use std::rc::Rc;
 use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use super::selection::{self, as_sel};
-use crate::geom::{Pos, COLNO, ROWNO};
+use crate::geom::{Dir, Pos, COLNO, ROWNO};
 use crate::mapgen::{cave, maze, rooms};
 use crate::rng::Rng;
 use crate::region::GasCloud;
@@ -677,6 +677,57 @@ fn random_corridors(st: &St) {
     let s = &mut *s;
     let top: Vec<usize> = (0..s.level.rooms.len()).filter(|r| !s.subrooms.contains(r)).collect();
     rooms::join_room_list(&mut s.level, &mut s.rng, s.depth, &top);
+}
+
+/// `des.corridor({ srcroom, srcdoor, srcwall, destroom, destdoor, destwall })`
+/// (`create_corridor()`): dig from one room's door to another's; a
+/// `srcroom` of -1 joins all the rooms instead.
+fn des_corridor(st: &St, v: Vec<Value>) {
+    let Some(Value::Table(t)) = v.first() else { return };
+    let src_room = tint(t, "srcroom").unwrap_or(-1);
+    if src_room == -1 {
+        random_corridors(st);
+        return;
+    }
+    let wall = |key: &str| match tstr(t, key).as_deref().unwrap_or("all") {
+        "north" => Some(Dir::N),
+        "south" => Some(Dir::S),
+        "west" => Some(Dir::W),
+        "east" => Some(Dir::E),
+        _ => None,
+    };
+    let (Some(src_wall), Some(dest_wall)) = (wall("srcwall"), wall("destwall")) else { return };
+    let (src_door, dest_room, dest_door) = (tint(t, "srcdoor").unwrap_or(0), tint(t, "destroom").unwrap_or(-1), tint(t, "destdoor").unwrap_or(0));
+    let mut s = st.borrow_mut();
+    let s = &mut *s;
+    let top: Vec<usize> = (0..s.level.rooms.len()).filter(|r| !s.subrooms.contains(r)).collect();
+    let room = |i: i32| usize::try_from(i).ok().and_then(|i| top.get(i).copied());
+    let Some(org) = room(src_room).and_then(|r| search_door(&s.level, r, src_wall, src_door)) else { return };
+    let Some(dest) = room(dest_room).and_then(|r| search_door(&s.level, r, dest_wall, dest_door)) else { return };
+    let (sx, sy) = src_wall.delta();
+    let (dx, dy) = dest_wall.delta();
+    rooms::dig_corridor(&mut s.level, &mut s.rng, org.offset(sx, sy), dest.offset(dx, dy), false);
+}
+
+/// `search_door()`: the `cnt`th door (from 0) along a room's wall.
+fn search_door(level: &Level, room: usize, wall: Dir, mut cnt: i32) -> Option<Pos> {
+    let r = level.rooms.get(room)?;
+    let (mut p, step) = match wall {
+        Dir::S => (Pos::new(r.lx, r.hy + 1), (1, 0)),
+        Dir::N => (Pos::new(r.lx, r.ly - 1), (1, 0)),
+        Dir::E => (Pos::new(r.hx + 1, r.ly), (0, 1)),
+        _ => (Pos::new(r.lx - 1, r.ly), (0, 1)),
+    };
+    while p.x <= r.hx + 1 && p.y <= r.hy + 1 {
+        if matches!(level.terrain(p), Terrain::Door(_) | Terrain::SecretDoor) {
+            if cnt <= 0 {
+                return Some(p);
+            }
+            cnt -= 1;
+        }
+        p = p.offset(step.0, step.1);
+    }
+    None
 }
 
 fn des_door(st: &St, v: Vec<Value>) {
@@ -1420,6 +1471,7 @@ fn install(lua: &Lua, st: &St, hero: &HeroInfo, key: LevelKey) -> mlua::Result<(
     des_fn!("map", |lua: &Lua, s: &St, v| des_map(lua, s, v));
     des_fn!("room", |lua: &Lua, s: &St, v| des_room(lua, s, v));
     des_fn!("random_corridors", |_: &Lua, s: &St, _v| -> mlua::Result<()> { random_corridors(s); Ok(()) });
+    des_fn!("corridor", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_corridor(s, v); Ok(()) });
     des_fn!("door", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_door(s, v); Ok(()) });
     des_fn!("stair", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_stair(s, v, false); Ok(()) });
     des_fn!("ladder", |_: &Lua, s: &St, v| -> mlua::Result<()> { des_stair(s, v, true); Ok(()) });
@@ -1646,5 +1698,49 @@ impl Themes {
         let r = self.call("post_level_generate");
         let out = self.take();
         r.map(|_| out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn des_corridor_digs_between_two_doors() {
+        let hero = HeroInfo {
+            role: "Valkyrie".into(),
+            race: "human".into(),
+            female: true,
+            alignment: 1,
+            level: 1,
+            turn: 1,
+            materials: Rc::new(HashMap::new()),
+            theme_room: None,
+            theme_fill: None,
+            invocation_level: false,
+        };
+        let dat = std::env::temp_dir();
+        let (lua, st) = new_session(&dat, LevelKey::new(0, 3), 3, Rng::new(9), &hero, false).unwrap();
+        {
+            let mut s = st.borrow_mut();
+            let a = rooms::carve_room(&mut s.level, 5, 5, 8, 8, true, RoomKind::Ordinary);
+            let b = rooms::carve_room(&mut s.level, 30, 5, 33, 8, true, RoomKind::Ordinary);
+            s.level.set_terrain(Pos::new(9, 6), Terrain::Door(DoorState::NoDoor));
+            s.level.set_terrain(Pos::new(29, 7), Terrain::Door(DoorState::NoDoor));
+            s.level.rooms[a].doors.push(Pos::new(9, 6));
+            s.level.rooms[b].doors.push(Pos::new(29, 7));
+        }
+        let t = lua.create_table().unwrap();
+        for (k, v) in [("srcroom", 0), ("srcdoor", 0), ("destroom", 1), ("destdoor", 0)] {
+            t.set(k, v).unwrap();
+        }
+        t.set("srcwall", "east").unwrap();
+        t.set("destwall", "west").unwrap();
+        des_corridor(&st, vec![Value::Table(t)]);
+        let s = st.borrow();
+        assert_eq!(s.level.terrain(Pos::new(10, 6)), Terrain::Corridor, "starts outside the source door");
+        assert_eq!(s.level.terrain(Pos::new(28, 7)), Terrain::Corridor, "ends outside the destination door");
+        let dug = (10..=28).flat_map(|x| (4..=9).map(move |y| Pos::new(x, y))).filter(|p| s.level.terrain(*p) == Terrain::Corridor).count();
+        assert!(dug >= 19, "a connected passage: {dug}");
     }
 }

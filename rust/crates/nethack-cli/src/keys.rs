@@ -9,6 +9,8 @@ pub enum Input {
     Cmd(Command),
     /// Fight in a direction still to be read (`F`).
     FightPrefix,
+    /// Move without fighting in a direction still to be read (`m`).
+    MovePrefix,
     /// Read an extended command name (`#`).
     Extended,
     Inventory,
@@ -86,6 +88,7 @@ pub fn input(key: &KeyEvent) -> Input {
         'p' => Command::Pay,
         'E' => Command::Engrave { with: None, text: None },
         'F' => return Input::FightPrefix,
+        'm' => return Input::MovePrefix,
         '#' => return Input::Extended,
         'i' => return Input::Inventory,
         '?' => return Input::Help,

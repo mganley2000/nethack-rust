@@ -224,7 +224,13 @@ impl Game {
             }
             if let Some(m) = self.monster_at(p) {
                 obvious |= self.beam_hits_monster(effect, m, source);
+                if effect == "POLYMORPH" && self.polymorph_pile(p) {
+                    obvious |= self.can_see(p);
+                }
                 break;
+            }
+            if effect == "POLYMORPH" && self.polymorph_pile(p) {
+                obvious |= self.can_see(p);
             }
             if effect == "UNDEAD_TURNING" && self.revive_corpses_at(p) {
                 obvious = true;
@@ -549,6 +555,17 @@ impl Game {
     /// Zapping up or down.
     fn zap_vertical(&mut self, effect: &str, up: bool) -> bool {
         match (effect, up) {
+            ("DIGGING", false) if self.lvl().terrain(self.w.hero.pos) == Terrain::Grave => {
+                let pos = self.w.hero.pos;
+                self.lvl_mut().add_trap(crate::world::TrapKind::Pit, pos);
+                if let Some(t) = self.lvl_mut().trap_at_mut(pos) {
+                    t.seen = true;
+                }
+                self.msg("You dig a pit in the floor.");
+                self.dig_up_grave(pos);
+                self.unearth_objects(pos);
+                true
+            }
             ("DIGGING", false) => {
                 let here = self.here();
                 let below = self.w.dungeon.below(here);
@@ -576,6 +593,10 @@ impl Game {
                 self.place_here(o, pos);
                 self.hurt_hero(d, "falling rock");
                 true
+            }
+            ("POLYMORPH", false) => {
+                let here = self.w.hero.pos;
+                self.polymorph_pile(here) && !self.blind()
             }
             (e, _) if ray_kind(e).is_some() => {
                 self.msg(format!("The {} bounces!", ray_name(ray_kind(e).expect("ray"), Source::Wand)));

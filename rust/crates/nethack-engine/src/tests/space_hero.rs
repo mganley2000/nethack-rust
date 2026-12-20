@@ -91,7 +91,7 @@ fn boulders_move_until_blocked() {
 fn water_is_avoided() {
     let mut g = arena("Valkyrie", &["-----", "|@}.|", "-----"]);
     let out = submit(&mut g, Command::Move(Dir::E));
-    assert!(said(&out, "You avoid stepping into the water."));
+    assert!(said(&out, "You avoid stepping into the pool of water."));
     assert_eq!(g.hero().pos, at(1, 1));
     assert_eq!(g.turn(), 1);
 }

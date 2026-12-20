@@ -249,11 +249,15 @@ impl Game {
                 return true;
             }
             if effort > 50 && self.lvl().trap_at(target).is_none() {
+                let grave = self.lvl().terrain(target) == Terrain::Grave;
                 self.lvl_mut().add_trap(TrapKind::Pit, target);
                 if let Some(t) = self.lvl_mut().trap_at_mut(target) {
                     t.seen = true;
                 }
                 self.msg("You dig a pit in the floor.");
+                if grave {
+                    self.dig_up_grave(target);
+                }
                 self.unearth_objects(target);
             }
             return false;

@@ -407,6 +407,20 @@ impl Builder<'_> {
                         c.nondiggable = flags & 0x08 != 0;
                         c.nopasswall = flags & 0x10 != 0;
                     }
+                    // `looted`, `blessedftn`, `emptygrave`, and `disturbed`
+                    // overlay `flags` and `horizontal`.
+                    match t {
+                        Terrain::Fountain => {
+                            c.looted = (flags & 3) as u8;
+                            c.magic_fountain = loc.flag("horizontal");
+                        }
+                        Terrain::Sink | Terrain::Throne => c.looted = (flags & 7) as u8,
+                        Terrain::Grave => {
+                            c.empty_grave = flags & 1 != 0;
+                            c.disturbed = loc.flag("horizontal");
+                        }
+                        _ => {}
+                    }
                 }
                 if loc.n("seenv") != 0 {
                     if let Some(m) = lvl.memory.get_mut(p) {
@@ -873,6 +887,7 @@ impl Builder<'_> {
         h.spells = spells;
         h.trapped = trapped;
         h.held_by = held;
+        h.in_water = u.flag("uinwater");
         h.quest = quest;
         h.protection = u.n("uspellprot") as i32;
         h.spell_prot_time = u.n("usptime") as i32;

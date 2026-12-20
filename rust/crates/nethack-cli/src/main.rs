@@ -83,6 +83,11 @@ fn read_command(term: &mut Term, game: &Game) -> io::Result<Result<Command, Leav
                 }
                 term.top_line("")?;
             }
+            Input::MovePrefix => {
+                if let Some(d) = keys::direction(&term.key()?) {
+                    return Ok(Ok(Command::MoveOnly(d)));
+                }
+            }
             Input::Extended => {
                 if let Some(name) = term.read_line("# ")? {
                     match keys::extended(&name) {

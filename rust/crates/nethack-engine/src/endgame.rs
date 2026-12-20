@@ -424,7 +424,7 @@ impl Game {
 
     /// `rnd_class()`: one object type from a range of the object table,
     /// weighted by generation probability.
-    fn rnd_class(&mut self, first: &str, last: &str) -> Option<ObjectKind> {
+    pub(crate) fn rnd_class(&mut self, first: &str, last: &str) -> Option<ObjectKind> {
         let (a, b) = (self.cat.object_id(first)?.0, self.cat.object_id(last)?.0);
         let kinds: Vec<ObjectKind> = (a..=b).map(ObjectKind).collect();
         let sum: i32 = kinds.iter().map(|k| self.cat.object(*k).probability).sum();

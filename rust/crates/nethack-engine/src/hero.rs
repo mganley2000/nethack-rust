@@ -263,6 +263,9 @@ pub struct Hero {
     /// Exercise (positive) or abuse built up per attribute (`AEXE()`).
     #[serde(default)]
     pub exercise: [i32; 6],
+    /// Swimming or wading under the surface of a pool (`u.uinwater`).
+    #[serde(default)]
+    pub in_water: bool,
 }
 
 impl Hero {

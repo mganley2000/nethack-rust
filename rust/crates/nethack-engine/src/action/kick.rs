@@ -91,7 +91,11 @@ impl Game {
                 Act::Took
             }
             Terrain::Sink => {
-                self.msg("Klunk!  The pipes vibrate noisily.");
+                self.kick_sink(target);
+                Act::Took
+            }
+            Terrain::Grave => {
+                self.kick_grave(target);
                 Act::Took
             }
             _ => {

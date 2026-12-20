@@ -145,32 +145,15 @@ impl Dungeon {
         let mut specials: Vec<(LevelKey, String)> = Vec::new();
         for (d, spec) in specs.iter().enumerate() {
             let n = dungeons[d].levels as i32;
-            for l in &spec.levels {
-                if l.chance > 0 && rng.rn2(100) >= l.chance {
-                    continue;
-                }
-                let chain = l.chainlevel.as_ref().and_then(|c| {
-                    specials.iter().find(|(k, s)| k.dungeon == d as u8 && base_name(s) == c.as_str()).map(|(k, _)| k.level as i32)
-                });
-                let lo = match chain {
-                    Some(c) => c + l.base,
-                    None if l.base < 0 => n + l.base + 1,
-                    None => l.base,
-                };
-                // `place_level()`: a free level within the allowed range.
-                let taken = |at: i32| specials.iter().any(|(k, _)| k.dungeon == d as u8 && k.level as i32 == at);
-                let span = l.range.max(1);
-                let free: Vec<i32> = (lo..lo + span).map(|a| a.clamp(1, n)).filter(|a| !taken(*a)).collect();
-                let at = if free.is_empty() {
-                    // The range is full: the nearest free level, trying
-                    // shallower first so the bottom levels stay as laid out.
-                    (1..n)
-                        .flat_map(|step| [lo - step, lo + span - 1 + step])
-                        .find(|a| (1..=n).contains(a) && !taken(*a))
-                        .unwrap_or_else(|| lo.clamp(1, n))
-                } else {
-                    free[rng.rn2(free.len() as i32) as usize]
-                };
+            // `init_level()`: which of the dungeon's special levels this
+            // game has.
+            let made: Vec<bool> = spec.levels.iter().map(|l| !(l.chance > 0 && rng.rn2(100) >= l.chance)).collect();
+            let mut placed: Vec<Option<i32>> = vec![None; spec.levels.len()];
+            if !place_level(&spec.levels, &made, 0, n, &mut placed, rng) {
+                place_nearest(&spec.levels, &made, n, &mut placed, rng);
+            }
+            for (i, l) in spec.levels.iter().enumerate() {
+                let Some(at) = placed[i] else { continue };
                 let mut name = l.name.replace("x-", &format!("{role_code}-"));
                 if l.nlevels > 1 {
                     name = format!("{name}-{}", rng.rnd(l.nlevels));
@@ -187,15 +170,22 @@ impl Dungeon {
                 let chain = b.chainlevel.as_ref().and_then(|c| {
                     specials.iter().find(|(k, s)| k.dungeon == d as u8 && base_name(s) == c.as_str()).map(|(k, _)| k.level as i32)
                 });
-                let mut at = match chain {
-                    Some(c) => c + b.base,
-                    None if b.base < 0 => n + b.base + 1,
-                    None => b.base,
-                };
-                if b.range > 0 {
-                    at += rng.rn2(b.range);
+                let (base, num) = level_range(b.base, b.range, chain, n);
+                // `parent_dlevel()`: try for a level without a branch yet.
+                let start = rng.rn2(num);
+                let mut i = start;
+                loop {
+                    i += 1;
+                    if i >= num {
+                        i = 0;
+                    }
+                    let lvl = base + i;
+                    let busy = branches.iter().any(|br: &Branch| (br.from.dungeon == d as u8 && br.from.level as i32 == lvl) || (br.to.dungeon == d as u8 && br.to.level as i32 == lvl));
+                    if !busy || i == start {
+                        break;
+                    }
                 }
-                at = at.clamp(1, n);
+                let at = (base + i).clamp(1, n);
                 let kind = match b.branchtype.as_str() {
                     "portal" => LinkKind::Portal,
                     "no_down" => LinkKind::NoDown,
@@ -301,6 +291,75 @@ pub fn base_name(s: &str) -> &str {
     }
 }
 
+/// `level_range()`: the first allowed level (relative to `chain` when
+/// given, else from the top, or from the bottom if negative) and how many
+/// levels from there; a `range` of -1 runs to the bottom.
+fn level_range(base: i32, range: i32, chain: Option<i32>, n: i32) -> (i32, i32) {
+    let base = match chain {
+        Some(c) => c + base,
+        None if base < 0 => n + base + 1,
+        None => base,
+    }
+    .clamp(1, n.max(1));
+    let count = if range == -1 {
+        n - base + 1
+    } else if range > 0 {
+        if base + range - 1 > n { n - base + 1 } else { range }
+    } else {
+        1
+    };
+    (base, count.max(1))
+}
+
+/// Where `levels[i]`'s chain level ended up, if it has one.
+fn chain_of(levels: &[LevelSpec], i: usize, placed: &[Option<i32>]) -> Option<i32> {
+    let c = levels[i].chainlevel.as_deref()?;
+    (0..i).find(|j| levels[*j].name == c).and_then(|j| placed[j])
+}
+
+/// `place_level()`: put each special level on a free level in its range,
+/// backing up to try other choices for earlier ones when a later one has
+/// nowhere to go.
+fn place_level(levels: &[LevelSpec], made: &[bool], i: usize, n: i32, placed: &mut [Option<i32>], rng: &mut Rng) -> bool {
+    if i == levels.len() {
+        return true;
+    }
+    if !made[i] {
+        return place_level(levels, made, i + 1, n, placed, rng);
+    }
+    let (start, count) = level_range(levels[i].base, levels[i].range, chain_of(levels, i, placed), n);
+    let mut map: Vec<i32> = (start..start + count).filter(|a| !placed[..i].contains(&Some(*a))).collect();
+    while !map.is_empty() {
+        let pick = map[rng.rn2(map.len() as i32) as usize];
+        placed[i] = Some(pick);
+        if place_level(levels, made, i + 1, n, placed, rng) {
+            return true;
+        }
+        map.retain(|a| *a != pick);
+    }
+    placed[i] = None;
+    false
+}
+
+/// When no arrangement fits (vanilla panics), each level takes the nearest
+/// free level to its range instead.
+fn place_nearest(levels: &[LevelSpec], made: &[bool], n: i32, placed: &mut [Option<i32>], rng: &mut Rng) {
+    placed.iter_mut().for_each(|p| *p = None);
+    for i in 0..levels.len() {
+        if !made[i] {
+            continue;
+        }
+        let (lo, span) = level_range(levels[i].base, levels[i].range, chain_of(levels, i, placed), n);
+        let taken = |at: i32, placed: &[Option<i32>]| placed.contains(&Some(at));
+        let free: Vec<i32> = (lo..lo + span).filter(|a| !taken(*a, placed)).collect();
+        placed[i] = Some(if free.is_empty() {
+            (1..n).flat_map(|step| [lo - step, lo + span - 1 + step]).find(|a| (1..=n).contains(a) && !taken(*a, placed)).unwrap_or(lo)
+        } else {
+            free[rng.rn2(free.len() as i32) as usize]
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,5 +373,24 @@ mod tests {
         assert!((2..=4).contains(&mines.from.level));
         assert_eq!(d.dungeons[1].depth_start, mines.from.level as i32 + 1);
         assert_eq!(d.stairs_dest(LevelKey::new(1, 1), true), Some(mines.from));
+    }
+
+    #[test]
+    fn placement_backs_up_when_a_later_level_has_no_room() {
+        // "a" may go on 2 or 3, but "b" fits only on 2: whenever "a" takes
+        // 2 first, placement must back up and move it to 3.
+        let level = |name: &str, base, range| LevelSpec { name: name.into(), base, range, chance: 0, nlevels: 0, chainlevel: None };
+        let levels = vec![level("a", 2, 2), level("b", 2, 0)];
+        let made = vec![true, true];
+        for seed in 0..40 {
+            let mut rng = Rng::new(seed);
+            let mut placed = vec![None; 2];
+            assert!(place_level(&levels, &made, 0, 10, &mut placed, &mut rng));
+            assert_eq!(placed, vec![Some(3), Some(2)]);
+        }
+        let chained = vec![level("a", 4, 0), LevelSpec { chainlevel: Some("a".into()), ..level("c", 1, 0) }];
+        let mut placed = vec![None; 2];
+        assert!(place_level(&chained, &made, 0, 10, &mut placed, &mut Rng::new(1)));
+        assert_eq!(placed, vec![Some(4), Some(5)], "chained one below its parent");
     }
 }

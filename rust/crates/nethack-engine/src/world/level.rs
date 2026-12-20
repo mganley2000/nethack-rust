@@ -257,12 +257,49 @@ pub struct Cell {
     /// Phasing creatures cannot pass (`W_NONPASSWALL`).
     #[serde(default)]
     pub nopasswall: bool,
+    /// What a fountain or sink has given up already (`looted`, the
+    /// [`looted`] bits).
+    #[serde(default)]
+    pub looted: u8,
+    /// A magic fountain that raises attributes (`blessedftn`).
+    #[serde(default)]
+    pub magic_fountain: bool,
+    /// A grave whose ghoul has been roused (`disturbed`).
+    #[serde(default)]
+    pub disturbed: bool,
+    /// A grave with nobody in it (`emptygrave`).
+    #[serde(default)]
+    pub empty_grave: bool,
 }
 
 impl Default for Cell {
     fn default() -> Self {
-        Cell { terrain: Terrain::Stone, lit: false, room: None, nondiggable: false, nopasswall: false }
+        Cell {
+            terrain: Terrain::Stone,
+            lit: false,
+            room: None,
+            nondiggable: false,
+            nopasswall: false,
+            looted: 0,
+            magic_fountain: false,
+            disturbed: false,
+            empty_grave: false,
+        }
     }
+}
+
+/// [`Cell::looted`] bits (`rm.h`).
+pub mod looted {
+    /// A fountain's gem or coins were found (`F_LOOTED`).
+    pub const F_LOOTED: u8 = 1;
+    /// Minetown's watch warned about this fountain (`F_WARNED`).
+    pub const F_WARNED: u8 = 2;
+    /// A sink's black pudding came up (`S_LPUDDING`).
+    pub const S_LPUDDING: u8 = 1;
+    /// A sink's dish washer came back (`S_LDWASHER`).
+    pub const S_LDWASHER: u8 = 2;
+    /// A sink's ring was found (`S_LRING`).
+    pub const S_LRING: u8 = 4;
 }
 
 /// A drawbridge: the span over the moat and the portcullis square in the
@@ -370,6 +407,11 @@ pub struct Level {
     /// (`level.damagelist`).
     #[serde(default)]
     pub damage: Vec<ShopDamage>,
+    /// A vault guard's dug passage left behind when the guard went, with
+    /// what each square was; it closes from the vault end as the hero
+    /// stops seeing it (`egd->fakecorr` of a parked guard).
+    #[serde(default)]
+    pub fake_corridor: Vec<(Pos, Terrain)>,
 }
 
 /// One broken spot of a shop (`struct damage`).
@@ -410,6 +452,7 @@ impl Level {
             bubbles_up: false,
             left_at: 0,
             damage: Vec::new(),
+            fake_corridor: Vec::new(),
         }
     }
 

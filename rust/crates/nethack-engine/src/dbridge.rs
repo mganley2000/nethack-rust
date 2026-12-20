@@ -428,51 +428,10 @@ impl Game {
         self.update_vision();
     }
 
-    /// `drown()` and `lava_effects()`, simplified: the hero is in water or
-    /// lava without a way to stay up. Crawls out if there is room.
+    /// The ground under the hero turned to water or lava, or the hero was
+    /// dragged in: `pooleffects()`.
     pub(crate) fn hero_in_liquid(&mut self) {
-        let p = self.w.hero.pos;
-        let t = self.lvl().terrain(p);
-        if !t.is_liquid() || self.levitating() || self.flying() {
-            return;
-        }
-        if t == Terrain::Lava {
-            if self.hero_has(Property::FireRes) {
-                self.msg("You fall into the lava!  This burns!");
-                let d = self.rng().d(6, 6);
-                self.hurt_hero(d, "molten lava");
-            } else {
-                self.msg("You fall into the lava!");
-                self.msg("You burn to a crisp...");
-                self.hero_dies("burned by molten lava", EndKind::Died);
-            }
-        } else {
-            let swims = self.hero_has(Property::Swimming) || self.hero_has(Property::MagicalBreathing);
-            self.msg(format!("You fall into the water{}", if swims { "." } else { "!" }));
-            if swims {
-                return;
-            }
-            self.msg("You sink like a rock.");
-        }
-        if self.is_over() {
-            return;
-        }
-        let out = p.neighbors().find(|q| {
-            let lvl = self.lvl();
-            q.is_ok() && lvl.terrain(*q).is_walkable() && !lvl.terrain(*q).is_liquid() && lvl.monster_at(*q).is_none()
-        });
-        match out {
-            Some(q) => {
-                self.msg("You try to crawl out of the water.");
-                self.msg("Pheew!  That was close.");
-                self.teleport_hero_to(q);
-            }
-            None if t != Terrain::Lava => {
-                self.msg("You drown.");
-                self.hero_dies("drowned", EndKind::Died);
-            }
-            None => {}
-        }
+        self.pool_effects(false, None);
     }
 
     /// `minliquid()`, simplified: a monster now in water or lava drowns or
