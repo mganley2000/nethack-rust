@@ -1,7 +1,7 @@
 //! Engraving (`src/engrave.c`): what each stylus does, writing as an
 //! occupation, reading, smudging, and Elbereth.
 
-use nethack_content::{Attribute, ObjectClass, Property};
+use nethack_content::{ObjectClass, Property};
 use serde::{Deserialize, Serialize};
 
 use crate::asks::PendingEffect;
@@ -88,13 +88,24 @@ pub struct EngraveSetup {
 impl Game {
     /// `surface()`.
     pub(crate) fn surface(&self, p: Pos) -> &'static str {
+        let earth = self.lvl().special.as_deref() == Some("earth");
         match self.lvl().terrain(p) {
-            Terrain::Corridor => "ground",
-            Terrain::Grave => "headstone",
-            Terrain::Altar => "altar",
+            Terrain::Air if self.lvl().special.as_deref() == Some("water") => "air bubble",
+            Terrain::Air => "air",
+            Terrain::Cloud => "cloud",
+            Terrain::Pool | Terrain::Moat | Terrain::Water if self.w.hero.in_water && p == self.w.hero.pos => "bottom",
+            Terrain::Pool | Terrain::Moat | Terrain::Water => "water",
             Terrain::Ice => "ice",
+            Terrain::Lava => "lava",
             Terrain::Drawbridge => "bridge",
-            _ => "floor",
+            Terrain::Altar => "altar",
+            Terrain::Grave => "headstone",
+            Terrain::Fountain => "fountain",
+            Terrain::Stairs { .. } | Terrain::Ladder { .. } => "stairs",
+            Terrain::Wall(_) | Terrain::SecretDoor => "wall",
+            Terrain::Door(_) => "doorway",
+            Terrain::Room | Terrain::Sink | Terrain::Throne if !earth => "floor",
+            _ => "ground",
         }
     }
 
@@ -266,29 +277,11 @@ impl Game {
         self.wipeout_text(&text, n)
     }
 
-    /// `altar_wrath()`.
-    fn altar_wrath(&mut self) {
-        let here = self.w.hero.pos;
-        let align = self.lvl().altar_at(here).map(|a| a.alignment);
-        if align == Some(self.w.hero.alignment.value()) && self.w.hero.alignment_record > -self.rng().rn2(4) {
-            self.msg("You hear a thunderous voice:");
-            self.msg("\"How darest thou desecrate my altar!\"");
-            let w = self.w.hero.attr_mut(Attribute::Wis);
-            *w = (*w - 1).max(3);
-            self.w.hero.alignment_record -= 1;
-        } else {
-            self.msg("A voice whispers:");
-            self.msg("\"Thou shalt pay, infidel!\"");
-            let luck = self.luck();
-            if luck > -5 && self.rng().rn2(luck + 6) != 0 {
-                let d = if self.rng().rn2(20) != 0 { 1 } else { 2 };
-                self.w.hero.luck -= d;
-            }
-        }
-    }
-
     /// `E`: choose what to write with, then set up (`doengrave()`).
     pub(crate) fn engrave(&mut self, with: Option<char>, text: Option<String>) -> Act {
+        if with.is_none() && !self.can_engrave_here() {
+            return Act::Free;
+        }
         let Some(letter) = with else {
             let mut options = vec![MenuOption { index: '-' as usize, object: None, label: "- your fingers".into() }];
             for &o in &self.w.hero.inventory {
@@ -316,24 +309,34 @@ impl Game {
         }
     }
 
-    fn engrave_setup(&mut self, stylus: Option<ObjectId>, text: Option<String>) -> Act {
+    /// `u_can_engrave()`.
+    fn can_engrave_here(&mut self) -> bool {
         let here = self.w.hero.pos;
         let t = self.lvl().terrain(here);
         let surface = self.surface(here);
         match t {
             Terrain::Lava | Terrain::Pool | Terrain::Moat | Terrain::Water | Terrain::Fountain => {
-                self.msg(format!("You can't write on the {}!", t.description()));
-                return Act::Free;
+                self.msg(format!("You can't write on the {surface}!"));
+                false
             }
             Terrain::Air | Terrain::Cloud => {
                 self.msg(format!("You can't write in {}!", if t == Terrain::Cloud { "cloud vapor" } else { "thin air" }));
-                return Act::Free;
+                false
             }
-            _ if !t.is_floor() && !t.is_door() && !matches!(t, Terrain::Altar | Terrain::Grave | Terrain::Throne | Terrain::Sink) => {
+            Terrain::Stone | Terrain::Wall(_) | Terrain::Tree | Terrain::SecretCorridor | Terrain::SecretDoor | Terrain::IronBars | Terrain::DrawbridgeWall => {
                 self.msg("You can't write here.");
-                return Act::Free;
+                false
             }
-            _ => {}
+            _ => true,
+        }
+    }
+
+    fn engrave_setup(&mut self, stylus: Option<ObjectId>, text: Option<String>) -> Act {
+        let here = self.w.hero.pos;
+        let t = self.lvl().terrain(here);
+        let surface = self.surface(here);
+        if !self.can_engrave_here() {
+            return Act::Free;
         }
         if self.w.hero.polymorph.as_ref().is_some_and(|f| self.cat.monster(f.kind).has(nethack_content::MonFlag::NoHands)) {
             self.msg("You can't even hold anything!");
@@ -361,7 +364,8 @@ impl Game {
             if !gestured {
                 self.msg(format!("You make a motion towards the altar with {writer}."));
             }
-            self.altar_wrath();
+            let here = self.w.hero.pos;
+            self.altar_wrath(here);
             return Act::Free;
         }
         if t == Terrain::Grave && stylus.is_none() {

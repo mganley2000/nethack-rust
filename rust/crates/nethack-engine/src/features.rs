@@ -70,16 +70,70 @@ impl Game {
             self.msg("You sit down on the muddy bottom.");
             return Act::Took;
         }
-        match self.lvl().terrain(here) {
-            Terrain::Throne => self.sit_on_throne(),
-            Terrain::Altar => self.msg("You sit on the altar."),
-            Terrain::Fountain => self.msg("You sit on the edge of the fountain."),
-            Terrain::Stairs { .. } => self.msg("You sit on the stairs."),
-            _ if !self.lvl().objects_at(here).is_empty() => {
-                let top = self.lvl().objects_at(here)[0];
+        if let Some(&top) = self.lvl().objects_at(here).first() {
+            let kind = self.kind_id(top);
+            if kind == "TOWEL" {
+                self.msg("It's probably not a good time for a picnic...");
+            } else {
                 self.msg(format!("You sit on {}.", self.the_obj(top)));
+                let squishy = self.obj(top).and_then(|o| o.corpse_of).is_some_and(|s| self.cat.monster(s).has(MonFlag::Amorphous));
+                let def = self.otyp(top).map(|k| self.cat.object(k).clone());
+                if kind == "CORPSE" && squishy {
+                    self.msg("It's squishy...");
+                } else if kind == "CREAM_PIE" {
+                    if !self.hero_has(Property::Deaf) {
+                        self.msg("Squelch!");
+                    }
+                    self.destroy_object(top);
+                } else if !(matches!(kind.as_str(), "LARGE_BOX" | "CHEST" | "ICE_BOX")
+                    || def.is_some_and(|d| d.material == nethack_content::Material::Cloth))
+                {
+                    self.msg("It's not very comfortable...");
+                }
             }
-            _ => self.msg("Having fun sitting on the floor?"),
+            return Act::Took;
+        }
+        if let Some(t) = self.lvl().trap_at(here).map(|t| t.kind) {
+            self.msg(if self.flying() { "You land." } else { "You sit down." });
+            self.hero_trap(here);
+            let _ = t;
+            return Act::Took;
+        }
+        match self.lvl().terrain(here) {
+            Terrain::Pool | Terrain::Moat | Terrain::Water => self.msg("You sit in the water."),
+            Terrain::Sink => {
+                self.msg("You sit on the sink.");
+                self.msg("Your rump gets wet.");
+            }
+            Terrain::Altar => {
+                self.msg("You sit on the altar.");
+                self.altar_wrath(here);
+            }
+            Terrain::Grave => self.msg("You sit on the grave."),
+            Terrain::Stairs { .. } => self.msg("You sit on the stairs."),
+            Terrain::Ladder { .. } => self.msg("You sit on the ladder."),
+            Terrain::Lava => {
+                self.msg("You sit on the lava.");
+                self.msg("The lava burns you!");
+                let n = if self.hero_has(Property::FireRes) { 2 } else { 10 };
+                let d = self.rng().d(n, 10);
+                self.hurt_hero(d, "sitting on lava");
+            }
+            Terrain::Ice => {
+                self.msg("You sit on the ice.");
+                if !self.hero_has(Property::ColdRes) {
+                    self.msg("The ice feels cold.");
+                }
+            }
+            Terrain::Drawbridge => self.msg("You sit on the drawbridge."),
+            Terrain::Throne => {
+                self.msg("You sit on the opulent throne.");
+                self.sit_on_throne();
+            }
+            _ => {
+                let surface = self.surface(here);
+                self.msg(format!("Having fun sitting on the {surface}?"));
+            }
         }
         Act::Took
     }
@@ -217,6 +271,34 @@ impl Game {
 
     fn altar_here(&self) -> Option<i32> {
         self.lvl().altar_at(self.w.hero.pos).map(|a| a.alignment)
+    }
+
+    /// `altar_wrath()`: sitting on or kicking an altar.
+    pub(crate) fn altar_wrath(&mut self, p: crate::geom::Pos) {
+        let Some(align) = self.lvl().altar_at(p).map(|a| a.alignment) else { return };
+        let god = self.altar_god(align);
+        let record = self.w.hero.alignment_record;
+        if self.w.hero.alignment.value() == align && record > -self.rng().rn2(4) {
+            const VOICES: [&str; 4] = ["booms out", "thunders", "rings out", "booms"];
+            let voice = VOICES[self.rng().rn2(4) as usize];
+            self.msg(format!("The voice of {god} {voice}: \"How darest thou desecrate my altar!\""));
+            let wis = self.w.hero.attr_mut(Attribute::Wis);
+            *wis = (*wis - 1).max(3);
+            self.w.hero.alignment_record -= 1;
+        } else {
+            let deaf = self.hero_has(Property::Deaf);
+            self.msg(format!(
+                "{} {god}{}:",
+                if deaf { "Despite your deafness, you seem to hear" } else { "A voice (could it be" },
+                if deaf { " say" } else { "?) whispers" }
+            ));
+            self.msg("\"Thou shalt pay, infidel!\"");
+            let luck = self.w.hero.luck;
+            if luck > -5 && self.rng().rn2(luck + 6) != 0 {
+                let loss = if self.rng().rn2(20) != 0 { 1 } else { 2 };
+                self.w.hero.luck = (luck - loss).max(-10);
+            }
+        }
     }
 
     /// `#offer`.

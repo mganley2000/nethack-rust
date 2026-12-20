@@ -234,8 +234,7 @@ impl Game {
             match fate {
                 19 => {
                     self.msg("You feel self-knowledgeable...");
-                    let e = self.enlightenment();
-                    self.msg(e);
+                    self.enlightenment();
                     self.exercise(Attribute::Wis, true);
                     self.msg("The feeling subsides.");
                 }

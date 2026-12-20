@@ -8,6 +8,7 @@ use super::*;
 use crate::command::TurnState;
 use crate::game::NewGame;
 use crate::geom::{Aim, Dir};
+use crate::world::Terrain;
 
 fn start(seed: u64, role: &str, race: &str) -> (Game, TurnOutcome) {
     let cfg = NewGame { seed, role: Some(role.into()), race: Some(race.into()), data_dir: None, pet: false, ..Default::default() };
@@ -213,6 +214,61 @@ fn monsters_miss_with_a_bang() {
     }
     assert!(g.message_log().iter().any(|m| m == "The newt misses!" || m == "The newt just misses!" || m == "The newt bites!"));
     assert!(!g.message_log().iter().any(|m| m.starts_with("It bites") || m == "The newt misses."));
+}
+
+#[test]
+fn sitting_names_the_furniture_and_angers_altars() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let here = g.hero().pos;
+    g.lvl_mut().set_terrain(here, Terrain::Grave);
+    let out = submit(&mut g, Command::Sit);
+    assert!(said(&out, "You sit on the grave."), "{:?}", messages(&out));
+    g.lvl_mut().set_terrain(here, Terrain::Sink);
+    let out = submit(&mut g, Command::Sit);
+    assert!(said(&out, "You sit on the sink.") && said(&out, "Your rump gets wet."), "{:?}", messages(&out));
+    g.lvl_mut().set_terrain(here, Terrain::Fountain);
+    let out = submit(&mut g, Command::Sit);
+    assert!(said(&out, "Having fun sitting on the fountain?"), "{:?}", messages(&out));
+    let align = g.hero().alignment.value();
+    g.lvl_mut().add_altar(here, align);
+    let out = submit(&mut g, Command::Sit);
+    assert!(said(&out, "You sit on the altar."), "{:?}", messages(&out));
+    assert!(said(&out, "How darest thou desecrate my altar!") || said(&out, "Thou shalt pay, infidel!"), "{:?}", messages(&out));
+}
+
+#[test]
+fn engraving_works_on_stairs_and_fountains_refuse_first() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let here = g.hero().pos;
+    g.lvl_mut().set_terrain(here, Terrain::Stairs { up: false });
+    let out = submit(&mut g, Command::Engrave { with: None, text: None });
+    assert!(matches!(out.state, TurnState::NeedChoice(_)), "{:?}", messages(&out));
+    submit(&mut g, Command::Cancel);
+    g.lvl_mut().set_terrain(here, Terrain::Fountain);
+    let out = submit(&mut g, Command::Engrave { with: None, text: None });
+    assert!(said(&out, "You can't write on the fountain!"), "{:?}", messages(&out));
+    assert!(!matches!(out.state, TurnState::NeedChoice(_)));
+}
+
+#[test]
+fn kicking_a_fountain_says_so() {
+    let mut g = arena("Valkyrie", &["-----", "|.@{|", "-----"]);
+    g.w.hero.hp = 500;
+    g.w.hero.hpmax = 500;
+    let east = g.hero().pos.step(Dir::E);
+    g.lvl_mut().set_terrain(east, Terrain::Fountain);
+    let out = submit(&mut g, Command::Kick(Some(Dir::E)));
+    assert!(said(&out, "You kick the fountain."), "{:?}", messages(&out));
+}
+
+#[test]
+fn enlightenment_lists_status_and_attributes() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.enlightenment();
+    let log = g.message_log();
+    assert!(log.iter().any(|m| m == "Status:") && log.iter().any(|m| m == "Attributes:"));
+    assert!(log.iter().any(|m| m == "You are cold resistant."), "{log:?}");
+    assert!(!log.iter().any(|m| m.contains("neither lucky")));
 }
 
 #[test]

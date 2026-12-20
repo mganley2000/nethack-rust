@@ -178,8 +178,7 @@ impl Game {
             }
             "ENLIGHTENMENT" => {
                 self.msg("You feel self-knowledgeable...");
-                let e = self.enlightenment();
-                self.msg(e);
+                self.enlightenment();
             }
             _ => return false,
         }

@@ -744,7 +744,7 @@ impl Game {
 
     // ----- offering the Amulet -----
 
-    fn altar_god(&self, align: i32) -> String {
+    pub(crate) fn altar_god(&self, align: i32) -> String {
         if align == -128 {
             "Moloch".into()
         } else {

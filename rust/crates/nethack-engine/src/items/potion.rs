@@ -236,7 +236,7 @@ impl Game {
                 self.msg("You feel self-knowledgeable...");
                 let a = self.w.hero.attr_mut(Attribute::Int);
                 *a = (*a + if blessed { 1 } else { 0 }).min(25);
-                self.msg(self.enlightenment());
+                self.enlightenment();
             }
             "POT_SICKNESS" => {
                 self.msg("Yecch!  This stuff tastes like poison.");
@@ -283,36 +283,163 @@ impl Game {
         true
     }
 
-    /// A short summary of the hero's state for enlightenment.
-    pub(crate) fn enlightenment(&self) -> String {
-        let mut parts = Vec::new();
+    /// `enlightenment(MAGICENLIGHTENMENT)`: the status and attributes
+    /// sections, one line each.
+    pub(crate) fn enlightenment(&mut self) {
+        let role = &self.cat.roles[self.w.hero.role];
+        let title = if self.w.hero.gender == crate::hero::Gender::Female { role.female_name.clone().unwrap_or(role.name.clone()) } else { role.name.clone() };
+        let name = crate::naming::capitalize(&self.w.hero.name);
+        let mut out = vec![format!("{name} the {title}'s attributes:"), String::new(), "Status:".into()];
+        let has = |g: &Game, p: Property| g.hero_has(p);
+        if self.w.hero.polymorph.is_some() {
+            out.push("You are transformed.".into());
+        }
+        if self.levitating() {
+            out.push("You are levitating.".into());
+        } else if self.flying() {
+            out.push("You are flying.".into());
+        }
+        if self.w.hero.in_water {
+            out.push("You are underwater.".into());
+        }
         for (p, text) in [
-            (Property::FireRes, "fire resistant"),
-            (Property::ColdRes, "cold resistant"),
-            (Property::SleepRes, "sleep resistant"),
-            (Property::ShockRes, "shock resistant"),
-            (Property::PoisonRes, "poison resistant"),
-            (Property::DisintRes, "disintegration resistant"),
-            (Property::Telepat, "telepathic"),
-            (Property::SeeInvis, "able to see invisible"),
-            (Property::Fast, "fast"),
-            (Property::Stealth, "stealthy"),
-            (Property::Teleport, "teleportitis-afflicted"),
-            (Property::TeleportControl, "in control of teleportation"),
+            (Property::Stoned, "You are turning to stone."),
+            (Property::Slimed, "You are turning into slime."),
+            (Property::Strangled, "You are being strangled."),
+            (Property::Sick, "You are terminally sick from illness."),
+            (Property::Vomiting, "You are nauseated."),
         ] {
-            if self.hero_has(p) {
-                parts.push(text);
+            if has(self, p) {
+                out.push(text.into());
             }
         }
-        let luck = match self.luck() {
-            l if l > 0 => "lucky",
-            l if l < 0 => "unlucky",
-            _ => "neither lucky nor unlucky",
-        };
-        if parts.is_empty() {
-            format!("You are {luck}.")
+        if self.stunned() {
+            out.push("You are stunned.".into());
+        }
+        if self.confused() {
+            out.push("You are confused.".into());
+        }
+        if has(self, Property::Halluc) {
+            out.push("You are hallucinating.".into());
+        }
+        if self.blind() {
+            out.push("You are blind.".into());
+        }
+        if has(self, Property::Deaf) {
+            out.push("You are deaf.".into());
+        }
+        if let Some((t, _)) = self.w.hero.trapped {
+            out.push(format!("You are trapped in a {}.", t.name()));
+        }
+        if has(self, Property::WoundedLegs) {
+            out.push(match self.w.hero.wounded_legs {
+                crate::hero::LEFT_LEG => "You have a wounded left leg.".into(),
+                crate::hero::RIGHT_LEG => "You have a wounded right leg.".into(),
+                _ => "You have wounded legs.".into(),
+            });
+        }
+        if has(self, Property::Glib) {
+            out.push(format!("You have slippery {}.", if self.w.hero.equipment.gloves.is_some() { "gloves" } else { "fingers" }));
+        }
+        if has(self, Property::Fumbling) {
+            out.push("You fumble.".into());
+        }
+        if has(self, Property::Sleepy) {
+            out.push("You fall asleep uncontrollably.".into());
+        }
+        if has(self, Property::Hunger) {
+            out.push("You hunger rapidly.".into());
+        }
+        out.push(match self.hunger_state() {
+            crate::hero::HungerState::Satiated => "You are satiated.".into(),
+            crate::hero::HungerState::NotHungry => "You are not hungry.".into(),
+            crate::hero::HungerState::Hungry => "You are hungry.".into(),
+            crate::hero::HungerState::Weak => "You are weak from severe hunger.".into(),
+            crate::hero::HungerState::Fainting | crate::hero::HungerState::Starved => "You are fainting due to starvation.".into(),
+        });
+        match self.encumbrance() {
+            0 => {}
+            1 => out.push("You are burdened; your movement is slightly slowed.".into()),
+            2 => out.push("You are stressed; your movement is slowed.".into()),
+            3 => out.push("You are strained; your movement is very slow.".into()),
+            4 => out.push("You are overtaxed; you can barely move a bit.".into()),
+            _ => out.push("You are overloaded; you can't move at all.".into()),
+        }
+
+        out.push(String::new());
+        out.push("Attributes:".into());
+        for (p, text) in [
+            (Property::Invulnerable, "You are invulnerable."),
+            (Property::Antimagic, "You are magic-protected."),
+            (Property::FireRes, "You are fire resistant."),
+            (Property::ColdRes, "You are cold resistant."),
+            (Property::SleepRes, "You are sleep resistant."),
+            (Property::DisintRes, "You are disintegration resistant."),
+            (Property::ShockRes, "You are shock resistant."),
+            (Property::PoisonRes, "You are poison resistant."),
+            (Property::AcidRes, "You are acid resistant."),
+            (Property::DrainRes, "You are level-drain resistant."),
+            (Property::SickRes, "You are immune to sickness."),
+            (Property::StoneRes, "You are petrification resistant."),
+            (Property::HallucRes, "You resist hallucinations."),
+            (Property::SeeInvis, "You see invisible."),
+            (Property::Telepat, "You are telepathic."),
+            (Property::Warning, "You are warned."),
+            (Property::WarnUndead, "You are warned of undead."),
+            (Property::Searching, "You have automatic searching."),
+            (Property::Clairvoyant, "You are clairvoyant."),
+            (Property::Infravision, "You have infravision."),
+            (Property::Invis, "You are invisible."),
+            (Property::Displaced, "You are displaced."),
+            (Property::Stealth, "You are stealthy."),
+            (Property::AggravateMonster, "You aggravate monsters."),
+            (Property::Conflict, "You cause conflict."),
+            (Property::Jumping, "You can jump."),
+            (Property::Teleport, "You can teleport."),
+            (Property::TeleportControl, "You have teleport control."),
+            (Property::Wwalking, "You can walk on water."),
+            (Property::Swimming, "You can swim."),
+            (Property::MagicalBreathing, "You can survive without air."),
+            (Property::PassesWalls, "You can walk through walls."),
+            (Property::Regeneration, "You regenerate."),
+            (Property::SlowDigestion, "You have slower digestion."),
+            (Property::HalfPhdam, "You take reduced damage from physical attacks."),
+            (Property::HalfSpdam, "You take reduced damage from spells."),
+            (Property::ProtFromShapeChangers, "You are protected from shape changers."),
+            (Property::Unchanging, "You can not change from your current form."),
+            (Property::Polymorph, "You are polymorphing."),
+            (Property::PolymorphControl, "You have polymorph control."),
+            (Property::Reflecting, "You have reflection."),
+            (Property::FreeAction, "You have free action."),
+            (Property::FixedAbil, "You have fixed abilities."),
+            (Property::Lifesaved, "Your life will be saved."),
+        ] {
+            if has(self, p) {
+                out.push(text.into());
+            }
+        }
+        if self.very_fast() {
+            out.push("You are very fast.".into());
+        } else if has(self, Property::Fast) {
+            out.push("You are fast.".into());
+        }
+        let luck = self.luck();
+        if luck != 0 {
+            let l = luck.abs();
+            let how = if l >= 10 { "extremely " } else if l >= 5 { "very " } else { "" };
+            out.push(format!("You are {how}{}lucky.", if luck < 0 { "un" } else { "" }));
+        }
+        let god = self.god_name(self.w.hero.alignment);
+        let anger = self.w.hero.god_anger;
+        if anger > 0 {
+            let how = if anger > 6 { "extremely " } else if anger > 3 { "very " } else { "" };
+            out.push(format!("{god} is {how}angry with you."));
         } else {
-            format!("You are {luck}, and you are {}.", parts.join(", "))
+            let safe = self.prayer_safe();
+            out.push(format!("You can {}safely pray.", if safe { "" } else { "not " }));
+        }
+        for line in out {
+            self.msg(line);
         }
     }
 }

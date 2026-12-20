@@ -101,16 +101,112 @@ impl Game {
                 self.kick_grave(target);
                 Act::Took
             }
-            _ => {
-                self.msg("Ouch!  That hurts!");
+            Terrain::Altar => {
+                self.msg(format!("You kick {}.", if self.blind() { "something" } else { "the altar" }));
+                self.altar_wrath(target);
                 if self.rng().rn2(3) == 0 {
-                    let t = 5 + self.rng().rnd(5);
-                    self.wound_legs(crate::hero::RIGHT_LEG, t);
+                    self.kick_ouch(target);
+                } else {
+                    self.exercise(Attribute::Dex, true);
                 }
-                let dmg = self.rng().rnd(if con > 15 { 3 } else { 5 });
-                self.hurt_hero(dmg, "kicking a wall");
                 Act::Took
             }
+            Terrain::Fountain => {
+                self.msg(format!("You kick {}.", if self.blind() { "something" } else { "the fountain" }));
+                if self.rng().rn2(3) == 0 {
+                    self.kick_ouch(target);
+                    return Act::Took;
+                }
+                if let Some(boots) = self.w.hero.equipment.boots {
+                    if self.rng().rn2(3) != 0 && self.water_damage(boots, true) == crate::destroy::Soaked::Nothing {
+                        self.msg("Your boots get wet.");
+                    }
+                }
+                self.exercise(Attribute::Dex, true);
+                Act::Took
+            }
+            Terrain::Throne => {
+                self.kick_throne(target);
+                Act::Took
+            }
+            _ => {
+                self.kick_ouch(target);
+                Act::Took
+            }
+        }
+    }
+
+    /// `kick_ouch()`.
+    fn kick_ouch(&mut self, target: crate::geom::Pos) {
+        self.msg("Ouch!  That hurts!");
+        self.exercise(Attribute::Dex, false);
+        self.exercise(Attribute::Str, false);
+        if self.rng().rn2(3) == 0 {
+            let t = 5 + self.rng().rnd(5);
+            self.wound_legs(crate::hero::RIGHT_LEG, t);
+        }
+        let con = self.w.hero.attr(Attribute::Con);
+        let dmg = self.rng().rnd(if con > 15 { 3 } else { 5 });
+        let what = match self.lvl().terrain(target) {
+            Terrain::Throne => "a throne",
+            Terrain::Fountain => "a fountain",
+            Terrain::Grave => "a headstone",
+            Terrain::Sink => "a sink",
+            Terrain::Altar => "an altar",
+            Terrain::Drawbridge | Terrain::DrawbridgeWall => "a drawbridge",
+            Terrain::Stairs { .. } => "the stairs",
+            Terrain::Ladder { .. } => "a ladder",
+            Terrain::IronBars => "an iron bar",
+            Terrain::Tree => "a tree",
+            t if t.is_wall() || t == Terrain::Stone || t == Terrain::SecretDoor || t == Terrain::SecretCorridor => "a wall",
+            _ => "something weird",
+        };
+        self.hurt_hero(dmg, &format!("kicking {what}"));
+    }
+
+    /// Kicking a throne: break it, shake loose treasure, or fall through.
+    fn kick_throne(&mut self, target: crate::geom::Pos) {
+        let luck = self.luck();
+        let looted = self.lvl().cells.get(target).is_some_and(|c| c.looted != 0);
+        if (luck < 0 || looted) && self.rng().rn2(3) == 0 {
+            if let Some(c) = self.lvl_mut().cells.get_mut(target) {
+                c.looted = 0;
+            }
+            self.lvl_mut().set_terrain(target, Terrain::Room);
+            self.event(GameEvent::TerrainChanged { pos: target, terrain: Terrain::Room });
+            let amount = self.rng().rnd(200);
+            self.make_gold_at(target, amount);
+            self.msg(if self.blind() { "CRASH!  You destroy it." } else { "CRASH!  You destroy the throne." });
+            self.exercise(Attribute::Dex, true);
+        } else if luck > 0 && self.rng().rn2(3) == 0 && !looted {
+            let amount = self.rng().rn1(201, 300);
+            self.make_gold_at(target, amount);
+            let gems: Vec<_> = self
+                .cat
+                .objects_of_class(nethack_content::ObjectClass::Gem)
+                .filter(|k| matches!(self.cat.object(*k).material, nethack_content::Material::Gemstone | nethack_content::Material::Glass))
+                .collect();
+            for _ in 0..(luck + 1).min(6) {
+                if let Some(&k) = self.rng().choose(&gems) {
+                    let o = self.make_object(k, true);
+                    self.place_here(o, target);
+                }
+            }
+            self.msg(if self.blind() { "You kick something loose!" } else { "You kick loose some ornamental coins and gems!" });
+            if let Some(c) = self.lvl_mut().cells.get_mut(target) {
+                c.looted = 1;
+            }
+        } else if self.rng().rn2(4) == 0 {
+            let here = self.here();
+            match self.w.dungeon.below(here) {
+                Some(dest) if here.dungeon == dest.dungeon => {
+                    self.msg("You fall through...");
+                    self.change_level(dest, crate::action::Arrival::Random);
+                }
+                _ => self.kick_ouch(target),
+            }
+        } else {
+            self.kick_ouch(target);
         }
     }
 

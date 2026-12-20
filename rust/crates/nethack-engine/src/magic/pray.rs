@@ -114,6 +114,11 @@ impl Game {
         t
     }
 
+    /// `can_pray(FALSE)` as enlightenment reports it.
+    pub(crate) fn prayer_safe(&self) -> bool {
+        self.prayer_outcome() == 2
+    }
+
     /// `can_pray()`: -1 smitten, 0 too soon, 1 naughty, 2 answered.
     fn prayer_outcome(&self) -> i32 {
         let worst = self.troubles().first().copied();
