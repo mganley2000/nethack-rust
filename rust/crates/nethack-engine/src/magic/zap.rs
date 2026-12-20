@@ -300,7 +300,7 @@ impl Game {
     }
 
     /// `bhitm()`.
-    fn beam_hits_monster(&mut self, effect: &str, id: MonsterId, source: Source) -> bool {
+    pub(crate) fn beam_hits_monster(&mut self, effect: &str, id: MonsterId, source: Source) -> bool {
         let Some(m) = self.mon(id).cloned() else { return false };
         let def = self.cat.monster(m.kind).clone();
         let seen = self.can_see_monster(id);
@@ -426,7 +426,7 @@ impl Game {
     }
 
     /// Zapping yourself (`zapyourself()`).
-    fn zap_self(&mut self, effect: &str, source: Source) -> bool {
+    pub(crate) fn zap_self(&mut self, effect: &str, source: Source) -> bool {
         let dice = if source == Source::Wand { 12 } else { self.w.hero.xlevel / 2 + 1 };
         let killer = format!("zapping {}self", if self.hero_gender() == crate::hero::Gender::Female { "her" } else { "him" });
         match effect {

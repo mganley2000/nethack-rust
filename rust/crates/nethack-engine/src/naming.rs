@@ -363,9 +363,11 @@ impl Game {
     }
 
     /// `mon_nam()`: "the jackal", "your kitten", "Hachi", or "it" if unseen.
-    pub(crate) fn mon_nam(&self, id: MonsterId) -> String {
+    /// `x_monnam()` with `ARTICLE_THE`, or `ARTICLE_YOUR` when `your`;
+    /// `noit` suppresses "it" for an unseen monster.
+    fn monnam_with(&self, id: MonsterId, your: bool, noit: bool) -> String {
         let Some(m) = self.mon(id) else { return "it".into() };
-        if !self.can_see_monster(id) {
+        if !noit && !your && !self.can_see_monster(id) {
             return "it".into();
         }
         if let Some(n) = &m.name {
@@ -376,12 +378,39 @@ impl Game {
         if def.has(MonFlag::Pname) {
             return species;
         }
-        if m.is_tame() {
+        if your && m.is_tame() {
             format!("your {species}")
         } else if m.is_shopkeeper() {
             species
         } else {
             format!("the {species}")
+        }
+    }
+
+    /// `mon_nam()`: "the kitten", or "it" when unseen.
+    pub(crate) fn mon_nam(&self, id: MonsterId) -> String {
+        self.monnam_with(id, false, false)
+    }
+
+    /// `y_monnam()`: "your kitten" for pets, otherwise like `mon_nam()`.
+    pub(crate) fn y_monnam(&self, id: MonsterId) -> String {
+        if self.mon(id).is_some_and(|m| m.is_tame()) {
+            self.monnam_with(id, true, false)
+        } else {
+            self.mon_nam(id)
+        }
+    }
+
+    /// `noit_mon_nam()`: like `y_monnam()`, as if the monster were seen.
+    pub(crate) fn y_monnam_seen(&self, id: MonsterId) -> String {
+        self.monnam_with(id, true, true)
+    }
+
+    /// `m_monnam()`: no article ("dog" or "Fido").
+    pub(crate) fn m_monnam(&self, id: MonsterId) -> String {
+        match self.mon(id).and_then(|m| m.name.clone()) {
+            Some(n) => n,
+            None => self.species_name(id),
         }
     }
 

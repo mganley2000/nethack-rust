@@ -5,7 +5,9 @@ use std::sync::Arc;
 use nethack_content::{Catalog, ObjectClass};
 
 use super::*;
+use crate::command::TurnState;
 use crate::game::NewGame;
+use crate::geom::{Aim, Dir};
 
 fn start(seed: u64, role: &str, race: &str) -> (Game, TurnOutcome) {
     let cfg = NewGame { seed, role: Some(role.into()), race: Some(race.into()), data_dir: None, pet: false, ..Default::default() };
@@ -80,6 +82,82 @@ fn starting_hit_points_ignore_constitution() {
         // Valkyrie 14 + human 2, no random part.
         assert_eq!(g.w.hero.hpmax, 16, "seed {seed}");
     }
+}
+
+fn give(g: &mut Game, kind: &str, spe: i32) -> ObjectId {
+    let k = g.kind_of(kind);
+    let o = g.make_object(k, false);
+    if let Some(x) = g.obj_mut(o) {
+        x.spe = spe;
+        x.buc = crate::entity::Buc::Uncursed;
+    }
+    g.give_hero(o)
+}
+
+#[test]
+fn a_stethoscope_reports_status_and_a_second_use_takes_time() {
+    let mut g = arena("Healer", &["-----", "|.@.|", "-----"]);
+    let st = g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, "STETHOSCOPE")).unwrap();
+    let turn = g.turn();
+    let out = submit(&mut g, Command::Apply { item: Some(st), aim: Some(Aim::Myself), target: None });
+    assert!(said(&out, "Status of Agent ("), "{:?}", messages(&out));
+    assert_eq!(g.turn(), turn, "the first use each turn is free");
+    let out = submit(&mut g, Command::Apply { item: Some(st), aim: Some(Aim::Dir(Dir::E)), target: None });
+    assert!(said(&out, "You hear nothing special."), "{:?}", messages(&out));
+    assert!(g.turn() > turn);
+}
+
+#[test]
+fn a_camera_blinds_a_monster() {
+    let mut g = arena("Tourist", &["-------", "|.@...|", "-------"]);
+    let k = g.cat.monster_id("JACKAL").unwrap();
+    let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true };
+    let m = g.make_monster(k, at(4, 1), opts).unwrap();
+    g.update_vision();
+    let cam = g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, "EXPENSIVE_CAMERA")).unwrap();
+    let before = g.obj(cam).unwrap().spe;
+    let out = submit(&mut g, Command::Apply { item: Some(cam), aim: Some(Aim::Dir(Dir::E)), target: None });
+    assert!(said(&out, "is blinded by the flash!"), "{:?}", messages(&out));
+    assert!(g.mon(m).unwrap().blinded > 0);
+    assert_eq!(g.obj(cam).unwrap().spe, before - 1);
+}
+
+#[test]
+fn breaking_a_wand_asks_then_explodes() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.hp = 500;
+    g.w.hero.hpmax = 500;
+    let wand = give(&mut g, "WAN_STRIKING", 5);
+    let out = submit(&mut g, Command::Apply { item: Some(wand), aim: None, target: None });
+    assert!(matches!(out.state, TurnState::NeedChoice(_)), "{:?}", messages(&out));
+    let out = choose(&mut g, Choice::Yes).unwrap();
+    assert!(said(&out, "high above your head, you "), "{:?}", messages(&out));
+    assert!(said(&out, "A wall of force smashes down around you!"), "{:?}", messages(&out));
+    assert!(g.obj(wand).is_none());
+}
+
+#[test]
+fn a_magic_marker_writes_a_known_scroll() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    let pen = give(&mut g, "MAGIC_MARKER", 50);
+    let paper = give(&mut g, "SCR_BLANK_PAPER", 0);
+    let k = g.kind_of("SCR_IDENTIFY");
+    g.w.discoveries.learn(k);
+    submit(&mut g, Command::Apply { item: Some(pen), aim: None, target: Some(paper) });
+    let out = choose(&mut g, Choice::Text("identify".into())).unwrap();
+    assert!(g.w.hero.inventory.iter().any(|o| g.is_kind(*o, "SCR_IDENTIFY")), "{:?}", messages(&out));
+    assert!(g.obj(pen).unwrap().spe < 50);
+}
+
+#[test]
+fn rereading_a_known_book_offers_a_refresh() {
+    let (mut g, _) = start(2, "Wizard", "human");
+    let book = g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, "SPE_FORCE_BOLT")).unwrap();
+    let out = submit(&mut g, Command::Read { item: Some(book), target: None, text: None });
+    assert!(said(&out, "You know \"force bolt\" quite well already."), "{:?}", messages(&out));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "Refresh your memory anyway?"));
+    let out = choose(&mut g, Choice::Yes).unwrap();
+    assert!(said(&out, "You begin to memorize the runes."), "{:?}", messages(&out));
 }
 
 #[test]

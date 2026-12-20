@@ -36,6 +36,9 @@ pub struct Discoveries {
     pub descriptions: Vec<Option<String>>,
     /// Names the hero gave to unidentified types (`#call`).
     pub called: Vec<(ObjectKind, String)>,
+    /// Types whose appearance the hero has seen (`oc_encountered`).
+    #[serde(default)]
+    pub encountered: BTreeSet<ObjectKind>,
 }
 
 impl Discoveries {
@@ -63,7 +66,7 @@ impl Discoveries {
                 shuffle((a.0 as usize..=b.0 as usize).collect(), &mut descriptions, rng);
             }
         }
-        Discoveries { known: BTreeSet::new(), descriptions, called: Vec::new() }
+        Discoveries { known: BTreeSet::new(), descriptions, called: Vec::new(), encountered: BTreeSet::new() }
     }
 
     pub fn is_known(&self, cat: &Catalog, kind: ObjectKind) -> bool {

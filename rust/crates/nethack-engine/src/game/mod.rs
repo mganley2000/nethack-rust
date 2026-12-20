@@ -76,6 +76,9 @@ pub struct GameFlags {
     pub oracle_major: bool,
     #[serde(default)]
     pub quest_rejections: u8,
+    /// Turn of the last free stethoscope use (`stethoscope_seq`).
+    #[serde(default)]
+    pub stethoscope_turn: Option<u64>,
     #[serde(default)]
     pub quest_met_leader: bool,
     /// Level scripts that failed and fell back to ordinary generation.
@@ -167,6 +170,11 @@ pub enum Confirm {
     KeepUnsold,
     /// Take store credit for an item when the shopkeeper has no gold.
     SellForCredit,
+    BreakWand,
+    /// "Refresh your memory anyway?" for a well-known spellbook.
+    RefreshSpell,
+    /// A Wizard's warning that a spellbook is difficult.
+    DifficultBook,
 }
 
 /// A multi-turn action in progress (`occupation`).
@@ -303,6 +311,7 @@ impl Game {
                     } else if matches!(key, Confirm::SellItem | Confirm::SellForCredit) {
                         confirmed.push(Confirm::KeepUnsold);
                         self.run(pending.command, confirmed);
+                    } else if matches!(key, Confirm::BreakWand | Confirm::RefreshSpell | Confirm::DifficultBook) {
                     } else {
                         self.msg("Never mind.");
                     }

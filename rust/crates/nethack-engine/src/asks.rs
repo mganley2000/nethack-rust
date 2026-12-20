@@ -55,6 +55,8 @@ pub enum PendingEffect {
     DipInto { item: ObjectId },
     /// "How much will you offer?" to a demon demanding `demand`.
     Bribe { demon: crate::ids::MonsterId, demand: i64 },
+    /// What to write on `paper` with the magic marker `pen`.
+    Write { pen: ObjectId, paper: ObjectId },
 }
 
 fn text_prompt(text: &str) -> Prompt {
@@ -273,6 +275,7 @@ impl Game {
                 _ => self.msg("Never mind."),
             },
             PendingEffect::Bribe { demon, demand } => self.answer_bribe(demon, demand, text),
+            PendingEffect::Write { pen, paper } => self.finish_writing(pen, paper, text),
         }
     }
 

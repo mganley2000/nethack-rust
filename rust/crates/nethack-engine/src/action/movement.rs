@@ -67,11 +67,10 @@ impl Game {
         let overhead = self.monster_at(to).filter(|m| !force_fight && self.walks_under_hider(*m));
         if let Some(m) = self.monster_at(to).filter(|_| overhead.is_none()) {
             if nopick && self.can_see_monster(m) {
-                let name = self.mon_nam(m);
                 if self.mon(m).is_some_and(|x| x.peaceful || x.is_tame()) && !self.hero_has(nethack_content::Property::Halluc) {
-                    self.msg(format!("Pardon me, {name}."));
+                    self.msg(format!("Pardon me, {}.", self.m_monnam(m)));
                 } else {
-                    self.msg(format!("You move right into {name}."));
+                    self.msg(format!("You move right into {}.", self.mon_nam(m)));
                 }
                 return Act::Took;
             }
@@ -223,7 +222,7 @@ impl Game {
                 && !(dir.is_diagonal() && matches!(self.lvl().terrain(from), Terrain::Door(s) if s.has_door()))
                 && m.trapped.is_none();
             if !pet_ok || self.test_move(from, m.pos, dir).is_err() {
-                self.msg(format!("You stop.  {} is in your way.", crate::naming::capitalize(&self.mon_nam(id))));
+                self.msg(format!("You stop.  {} is in your way.", crate::naming::capitalize(&self.y_monnam(id))));
                 return Act::Free;
             }
             let to = m.pos;
@@ -232,7 +231,7 @@ impl Game {
             self.place_monster(id, self.here(), from);
             self.event(GameEvent::HeroMoved { from, to });
             self.event(GameEvent::MonsterMoved { id, from: to, to: from });
-            self.msg(format!("You swap places with {}.", self.mon_nam(id)));
+            self.msg(format!("You swap places with {}.", self.y_monnam(id)));
             self.after_hero_moved(from, to);
             return Act::Took;
         }

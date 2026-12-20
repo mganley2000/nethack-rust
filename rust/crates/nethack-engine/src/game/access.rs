@@ -158,6 +158,9 @@ impl Game {
         if let Some(o) = self.obj_mut(id) {
             o.desc_known = true;
         }
+        if let Some(k) = self.otyp(id) {
+            self.w.discoveries.encountered.insert(k);
+        }
         let existing = self.w.hero.inventory.clone();
         for other in existing {
             if self.mergeable(other, id) {

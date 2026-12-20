@@ -563,11 +563,11 @@ fn starving_pets_get_confused_then_die() {
     g.w.turn = 2000;
     g.mon_mut(dog).unwrap().pet_food_turn = 2000 - 600;
     g.pet_hunger_tick();
-    assert!(g.message_log().iter().any(|m| m == "Your little dog is confused from hunger."));
+    assert!(g.message_log().iter().any(|m| m == "The little dog is confused from hunger."));
     g.mon_mut(dog).unwrap().pet_food_turn = 2000 - 800;
     g.pet_hunger_tick();
     assert!(g.mon(dog).is_none());
-    assert!(g.message_log().iter().any(|m| m == "Your little dog starves."));
+    assert!(g.message_log().iter().any(|m| m == "The little dog starves."));
 }
 
 #[test]
@@ -595,7 +595,7 @@ fn thrown_tripe_tames_domestic_dogs_only() {
     let dog = monster(&mut g, "LITTLE_DOG", at(7, 3), false);
     let tripe = give(&mut g, "TRIPE_RATION");
     let out = submit(&mut g, Command::Throw { item: Some(tripe), dir: Some(Dir::E) });
-    assert!(said(&out, "Your little dog devours a tripe ration."), "{:?}", messages(&out));
+    assert!(said(&out, "The little dog devours a tripe ration."), "{:?}", messages(&out));
     assert!(g.mon(dog).unwrap().is_tame());
     let jackal = monster(&mut g, "JACKAL", at(7, 1), false);
     let tripe = give(&mut g, "TRIPE_RATION");
@@ -667,7 +667,7 @@ fn chatting_with_animals() {
     let dog = monster(&mut g, "LITTLE_DOG", east, true);
     g.tame_monster(dog);
     let out = submit(&mut g, Command::Chat(Some(Dir::E)));
-    assert!(said(&out, "Your little dog barks."), "{:?}", messages(&out));
+    assert!(said(&out, "The little dog barks."), "{:?}", messages(&out));
 }
 
 // ----- generation -----

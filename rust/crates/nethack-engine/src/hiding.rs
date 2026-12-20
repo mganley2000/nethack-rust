@@ -498,7 +498,7 @@ impl Game {
             return None;
         }
         let roll = self.rng().rn2(if m.can_act() { 40 } else { 8 });
-        let name = self.mon_nam(holder);
+        let name = self.y_monnam(holder);
         if roll < 3 {
             self.msg(format!("You pull free from {name}."));
             self.release_hero();

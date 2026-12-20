@@ -507,16 +507,23 @@ impl Game {
         let level = def.spell_level().max(1);
         let known = self.w.hero.spells.iter().position(|s| s.book == o.kind);
         if let Some(i) = known {
-            if self.w.hero.spells[i].retention > KEEN / 10 {
-                self.msg("You know that spell quite well already.");
-                return Act::Free;
+            if self.w.hero.spells[i].retention > KEEN / 10 && !self.confirmed(crate::game::Confirm::RefreshSpell) {
+                let name = def.name.clone().unwrap_or_default();
+                self.msg(format!("You know \"{name}\" quite well already."));
+                self.learn_type(book);
+                return Act::Confirm(crate::game::Confirm::RefreshSpell, "Refresh your memory anyway?".into());
             }
         }
         // Too difficult unless blessed (`read_ability`).
         if o.buc != Buc::Blessed {
             let lenses = self.w.hero.equipment.blindfold.is_some_and(|b| self.is_kind(b, "LENSES"));
             let ability = self.w.hero.attr(Attribute::Int) + 4 + self.w.hero.xlevel / 2 - 2 * level + if lenses { 2 } else { 0 };
-            let fails = o.buc == Buc::Cursed || (ability < 20 && self.rng().rn2(20 - ability) > 0);
+            let wizard = self.cat.roles[self.w.hero.role].name == "Wizard";
+            if o.buc != Buc::Cursed && wizard && ability < 20 && !self.confused() && !self.confirmed(crate::game::Confirm::DifficultBook) {
+                let very = if ability < 12 { "very " } else { "" };
+                return Act::Confirm(crate::game::Confirm::DifficultBook, format!("This spellbook is {very}difficult to comprehend.  Continue?"));
+            }
+            let fails = o.buc == Buc::Cursed || self.rng().rnd(20) > ability;
             if fails {
                 self.cursed_book(level);
                 if self.rng().rn2(3) == 0 {
@@ -526,7 +533,12 @@ impl Game {
                 return Act::Took;
             }
         }
-        let delay = level * def.delay.max(1);
+        let delay = match level {
+            1 | 2 => def.delay,
+            3 | 4 => (level - 1) * def.delay,
+            5 | 6 => level * def.delay,
+            _ => 8 * def.delay,
+        };
         self.usage_fee(book, false);
         self.msg("You begin to memorize the runes.");
         self.w.occupation = Some(Occupation { kind: OccupationKind::Studying { book }, turns_left: delay.max(1) });

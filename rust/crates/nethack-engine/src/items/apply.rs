@@ -27,14 +27,24 @@ impl Game {
     pub(crate) fn apply(&mut self, item: Option<ObjectId>, aim: Option<Aim>, target: Option<ObjectId>) -> Act {
         let Some(id) = item else {
             return self.ask_item("What do you want to use or apply?", "use or apply", |g, id| {
-                g.object_is_class(id, ObjectClass::Tool) || g.object_is_class(id, ObjectClass::Spbook) || DIGGERS.contains(&g.kind_id(id).as_str()) || g.is_kind(id, "POT_OIL")
+                g.object_is_class(id, ObjectClass::Tool)
+                    || g.object_is_class(id, ObjectClass::Wand)
+                    || g.object_is_class(id, ObjectClass::Spbook)
+                    || DIGGERS.contains(&g.kind_id(id).as_str())
+                    || g.is_kind(id, "POT_OIL")
             });
         };
         if !self.carried(id) {
             return Act::Free;
         }
         let kind = self.kind_id(id);
+        if self.object_is_class(id, ObjectClass::Wand) {
+            return self.break_wand(id);
+        }
         match kind.as_str() {
+            "STETHOSCOPE" => self.use_stethoscope(id, aim),
+            "EXPENSIVE_CAMERA" => self.use_camera(id, aim),
+            "MAGIC_MARKER" => self.use_marker(id, target),
             "WAX_CANDLE" | "TALLOW_CANDLE" if self.candelabrum_for_candles().is_some() => {
                 let c = self.candelabrum_for_candles().expect("candelabrum");
                 self.offer_to_attach(id, c)

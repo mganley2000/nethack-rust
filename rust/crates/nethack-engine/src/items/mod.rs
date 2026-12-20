@@ -11,6 +11,7 @@ mod pickup;
 mod potion;
 mod scroll;
 mod tin;
+mod tools;
 mod wear;
 
 use crate::command::{ItemOption, Prompt, PromptKind};

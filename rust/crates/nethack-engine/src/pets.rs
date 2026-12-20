@@ -140,7 +140,7 @@ impl Game {
             Size::Gigantic => 2,
         };
         let seen = self.can_see_monster(pet);
-        let text = format!("{} eats {}.", capitalize(&self.mon_nam(pet)), an(&self.xname(food)));
+        let text = format!("{} eats {}.", capitalize(&self.y_monnam_seen(pet)), an(&self.xname(food)));
         let turn = self.w.turn;
         if let Some(m) = self.mon_mut(pet) {
             m.pet_food_turn = m.pet_food_turn.max(turn) + nutrition as u64;
@@ -184,7 +184,7 @@ impl Game {
                 if self.can_see_monster(id) {
                     self.msg(format!("{} is confused from hunger.", capitalize(&self.mon_nam(id))));
                 } else {
-                    self.msg(format!("You feel worried about {}.", self.mon_nam(id)));
+                    self.msg(format!("You feel worried about {}.", self.y_monnam(id)));
                 }
                 self.stop_occupation();
             }
@@ -224,7 +224,7 @@ impl Game {
         if let Some(big) = bigger {
             if new_level >= self.cat.monster(big).level && !self.w.genocided.contains(&big) {
                 let seen = self.can_see_monster(killer);
-                let old = self.mon_nam(killer);
+                let old = self.y_monnam(killer);
                 if let Some(mm) = self.mon_mut(killer) {
                     mm.kind = big;
                 }

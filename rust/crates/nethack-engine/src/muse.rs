@@ -1221,7 +1221,7 @@ impl Game {
         if let Some(big) = self.bigger_form(m.kind) {
             if new_level >= self.cat.monster(big).level && !self.w.genocided.contains(&big) {
                 let seen = self.can_see_monster(id);
-                let old = self.mon_nam(id);
+                let old = self.y_monnam(id);
                 if let Some(mm) = self.mon_mut(id) {
                     mm.kind = big;
                 }

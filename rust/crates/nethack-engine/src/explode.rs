@@ -21,6 +21,8 @@ pub(crate) enum ExplSource {
     Scroll,
     /// A gas spore or sphere (`MON_EXPLODE`).
     Monster,
+    /// A broken wand (`WAND_CLASS`, the "retributive strike").
+    Wand,
 }
 
 fn element(blast: Blast) -> Option<crate::destroy::Element> {
@@ -190,12 +192,19 @@ impl Game {
             }
             if harmed {
                 let mut damu = dam;
+                if source == ExplSource::Wand {
+                    match self.cat.roles[self.w.hero.role].name.as_str() {
+                        "Priest" | "Monk" | "Wizard" => damu /= 5,
+                        "Healer" | "Knight" => damu /= 2,
+                        _ => {}
+                    }
+                }
                 if matches!(blast, Blast::Physical | Blast::Acid) && self.hero_has(Property::HalfPhdam) {
                     damu = (damu + 1) / 2;
                 }
                 let him = if self.hero_gender() == crate::hero::Gender::Female { ("her", "her") } else { ("him", "his") };
                 let cause = match source {
-                    ExplSource::Spell => format!("caught {}self in {} own {what}", him.0, him.1),
+                    ExplSource::Spell | ExplSource::Wand => format!("caught {}self in {} own {what}", him.0, him.1),
                     ExplSource::Monster | ExplSource::Scroll => format!("killed by {}", an(&what)),
                 };
                 let fatal = self.w.hero.polymorph.is_none() && self.w.hero.hp - damu < 1;
