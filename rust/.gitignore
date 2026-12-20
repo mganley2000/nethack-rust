@@ -2,4 +2,5 @@
 *.nhsave
 /nethack-data
 /playtest-results/_smoke
+/playtest-results/_replay
 /playtest-results/agent-*/

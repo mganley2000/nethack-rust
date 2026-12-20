@@ -1,0 +1,45 @@
+# Fixes from the first playtest round
+
+Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
+
+The workspace is green at 315 tests (299 in the engine); `tests/playtest_fixes.rs` holds the regression tests for this round.
+
+## Fixed
+
+| Area | What changed | Commit |
+|---|---|---|
+| Importer | Downstairs on an imported save led back to Dlvl 1: vanilla saves same-dungeon stairway targets relative to the level. One-sided branches import as no-down, so Dlvl 1's upstairs leaves the dungeon. | `391bd1eee` |
+| Starting kits | Wands, cameras, and markers are charged; random kit items are made one at a time with vanilla's exclusion rules (two different rings, two Priest books, ten varied Tourist foods); charged rings are never +0; Barbarian alternate kit, Monk book, role extras (lamp, blindfold, marker, ...), elven caster instrument, orc food; a known spell guarantees 5 Pw; no Constitution bonus to starting HP. | `c04cf37ab` |
+| Greetings | `Hello()` by role on the welcome line and in shops ("Velkommen", "Aloha", ...); sex only named when the role allows both; "Welcome again" on later shop visits. | `c04cf37ab` |
+| Apply | Stethoscope, expensive camera, magic marker writing, and breaking wands. | `7fc2c8925` |
+| Spellbooks | "You know "force bolt" quite well already." then "Refresh your memory anyway?"; Wizard difficulty warning; vanilla failure roll and study time. | `7fc2c8925` |
+| Names | Pets are "the kitten" in most messages and "your kitten" where vanilla says so; "Pardon me, kitten."; gloves and boots are a "pair of". | `7fc2c8925`, `2abbc1ec8` |
+| Messages | Stair travel lines; "The door resists!"; "Whammm!!"/"Thwack!!"; doors shatter only at St 19+; kicked objects follow 5.0; wounded legs name the leg; "misses!"/"just misses!"; seen attackers are named (vision is recomputed when the hero moves); bash/lash/smite; "the poor kitten" and distant thunder; full names when taking armor off; floor items show their appearance; "Things that are here:"; "completely rusted"; squeaky boards play a note. | `2abbc1ec8` |
+| Stacking | Coins always merge; dropped, thrown, and trap-fired objects stack on the floor. | `2abbc1ec8` |
+| Shops | `#chat` on goods quotes the price; usage fees "for the use of merchandise"; vanilla shopkeeper chatter. | `ad99a2dfc` |
+| Terrain | `#sit` on graves, sinks, fountains, altars (with altar wrath), ice, lava; kicking altars, fountains, thrones; engraving on stairs and refusing on fountains before asking for a stylus; enlightenment's Status and Attributes sections. | `dbba0e125` |
+| Misc | Holy and unholy water by alignment; "Continue eating?"; food poisoning vs illness with vanilla's countdown and Constitution recovery; peaceful humanoid chat (dwarves talk about mining, gnomes quote the sunlit lands); the view hides lighting of unseen squares. | `b7da71334` |
+| Headless player | `:` look, `-` for fingers, fresh transcripts per run, used bones removed. | `54a511f49` |
+
+## Not bugs (vanilla does the same)
+
+- A killing blow prints only "You kill the lichen!" — vanilla skips "You hit" when the monster dies.
+- Dropping gold on the shopkeeper's doorway post makes no credit — that square is not a costly spot in vanilla.
+- A known +0 starting ring omits "uncursed" — vanilla's `implicit_uncursed`.
+- Starting magic items show their real names — the starting kit is identified.
+- Negative HP on the death status line — vanilla shows it too.
+- A lit doorway seen down a corridor with nothing mapped around it — vanilla's line-of-sight allows this.
+- `#dip` offers bare hands only when they are slippery (to wash them), not always.
+
+## Still open
+
+- `p` with several unpaid items: vanilla asks "Itemized billing?"; the engine pays everything at once.
+- Washing slippery hands with `#dip` (needs a "hands" choice in item prompts).
+- No alternate-weapon slot, so a Valkyrie's dagger is quivered rather than readied for `x`.
+- Squeaky board notes are derived from the square, not rolled when the trap is made.
+- Enlightenment omits the "Miscellaneous" section (it needs real elapsed time).
+- Lanes not reached last round: Sokoban, Quest, Castle, Gehennom, endgame, robbery and Kops, bones, polymorph effects.
+
+## Replays
+
+Agent 1's four scripts and agent 6's imported-Monk script were replayed on the fixed build (`_replay/`, not committed). None panicked. The paths differ from the first round because starting kits now consume vanilla's random rolls. One replay zapped the now-charged wand of cold at a wall, and the bounced bolt killed the 11 HP Wizard, as vanilla would.

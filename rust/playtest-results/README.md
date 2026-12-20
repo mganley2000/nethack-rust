@@ -4,7 +4,8 @@
 
 | File | What it is |
 |---|---|
-| [summary.md](summary.md) | Combined findings from every agent, for a first read |
+| [summary.md](summary.md) | **Combined findings from every agent — read this first** |
+| [fixes.md](fixes.md) | What was fixed, what turned out to be vanilla behavior, and what is still open |
 | [agent-1.md](agent-1.md) | Early game and roles |
 | [agent-2.md](agent-2.md) | Shops and economy |
 | [agent-3.md](agent-3.md) | Dungeon features and liquids |
