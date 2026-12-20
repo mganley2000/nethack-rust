@@ -247,9 +247,12 @@ name = "nethack-cli"
 version = "0.1.0"
 dependencies = [
  "crossterm",
+ "flate2",
  "nethack-content",
  "nethack-engine",
  "nethack-import",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

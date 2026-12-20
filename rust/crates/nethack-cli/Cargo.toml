@@ -10,8 +10,15 @@ license-file.workspace = true
 name = "nethack"
 path = "src/main.rs"
 
+[[bin]]
+name = "nethack-headless"
+path = "src/bin/headless.rs"
+
 [dependencies]
 nethack-engine.workspace = true
 nethack-content.workspace = true
 nethack-import.workspace = true
 crossterm.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+flate2.workspace = true

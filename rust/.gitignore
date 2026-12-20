@@ -1,2 +1,5 @@
 /target
 *.nhsave
+/nethack-data
+/playtest-results/_smoke
+/playtest-results/agent-*/
