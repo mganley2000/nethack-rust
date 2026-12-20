@@ -37,7 +37,7 @@ fn walking_into_a_closed_door_opens_it() {
             opened = true;
             break;
         }
-        assert!(said(&out, "The door is stuck."));
+        assert!(said(&out, "The door resists!"));
     }
     assert!(opened);
     assert_eq!(g.hero().pos, at(2, 1), "opening does not step through");

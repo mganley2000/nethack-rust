@@ -100,7 +100,7 @@ fn kicking_doors_and_walls() {
             opened = true;
             break;
         }
-        assert!(said(&out, "WHAMM!!"), "{:?}", messages(&out));
+        assert!(said(&out, "Whammm!!") || said(&out, "Thwack!!"), "{:?}", messages(&out));
     }
     assert!(opened);
     let out = submit(&mut g, Command::Kick(Some(Dir::N)));

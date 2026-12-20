@@ -247,7 +247,7 @@ impl Game {
             true
         } else {
             if carried {
-                self.msg(format!("{} looks completely rusty.", capitalize(&name)));
+                self.msg(format!("{} looks completely rusted.", capitalize(&name)));
             }
             false
         }

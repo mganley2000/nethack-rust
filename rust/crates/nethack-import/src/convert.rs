@@ -482,6 +482,9 @@ impl Builder<'_> {
             let mut trap = Trap::new(kind, p);
             trap.seen = t.flag("tseen");
             trap.once = t.flag("once");
+            if kind == TrapKind::SqueakyBoard {
+                trap.note = t.rec("vl").n("v_tnote").rem_euclid(12) as u8;
+            }
             if kind == TrapKind::Teleport && launch.n("x") > 0 {
                 trap.dest = Some(pos(launch.n("x"), launch.n("y")));
             }

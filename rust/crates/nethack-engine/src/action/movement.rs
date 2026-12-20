@@ -245,6 +245,7 @@ impl Game {
     /// Arrival effects of a step: shops and temples, traps, and noticing
     /// what lies here.
     pub(crate) fn after_hero_moved(&mut self, from: Pos, at: Pos) {
+        self.update_vision();
         self.smudge_engravings(from, at);
         self.hero_crossed(from, at);
         let level = self.here();
@@ -271,17 +272,27 @@ impl Game {
         if !t.is_floor() && !t.is_door() {
             self.msg(format!("There is {} here.", crate::naming::an(t.description())));
         }
-        let verb = if self.blind() { "feel" } else { "see" };
-        if objs.len() <= 3 {
-            let names: Vec<String> = objs.iter().map(|o| self.doname(*o)).collect();
-            let list = match names.len() {
-                1 => names[0].clone(),
-                2 => format!("{} and {}", names[0], names[1]),
-                _ => format!("{}, {}, and {}", names[0], names[1], names[2]),
-            };
-            self.msg(format!("You {verb} here {list}."));
+        let blind = self.blind();
+        if !blind {
+            for o in &objs {
+                if let Some(x) = self.obj_mut(*o) {
+                    x.desc_known = true;
+                }
+            }
+        }
+        let verb = if blind { "feel" } else { "see" };
+        // `pile_limit` defaults to 5.
+        if objs.len() >= 5 {
+            self.msg(format!("There are {} objects here.", if objs.len() < 10 { "several" } else { "many" }));
+        } else if objs.len() == 1 {
+            let name = self.doname(objs[0]);
+            self.msg(format!("You {verb} here {name}."));
         } else {
-            self.msg("There are several objects here.");
+            self.msg(format!("Things that {} here:", if blind { "you feel" } else { "are" }));
+            for o in objs {
+                let name = self.doname(o);
+                self.msg(name);
+            }
         }
     }
 
@@ -352,7 +363,8 @@ impl Game {
                     self.set_door(p, DoorState::Open);
                     self.msg("The door opens.");
                 } else {
-                    self.msg("The door is stuck.");
+                    self.exercise(Attribute::Str, true);
+                    self.msg("The door resists!");
                 }
                 return Act::Took;
             }
@@ -434,7 +446,29 @@ impl Game {
                 if up && dest.dungeon == from.dungeon && self.mysterious_force() {
                     return Act::Took;
                 }
+                let what = if stair.ladder { "ladder" } else { "stairs" };
+                let mut tumble = false;
+                if up {
+                    let great = self.punished().is_some() && !self.levitating();
+                    let how = if self.levitating() { "float" } else if self.flying() { "fly" } else { "climb" };
+                    let along = if self.flying() && stair.ladder { " along" } else { "" };
+                    self.msg(format!("{} {how} up{along} the {what}.", if great { "With great effort, you" } else { "You" }));
+                } else if self.flying() {
+                    self.msg(format!("You fly down {}.", if stair.ladder { "along the ladder" } else { "the stairs" }));
+                } else if self.encumbrance() > 0 || self.punished().is_some() || self.hero_has(nethack_content::Property::Fumbling) {
+                    self.msg(format!("You fall down the {what}."));
+                    tumble = true;
+                } else {
+                    self.msg(if stair.ladder { "You climb down the ladder." } else { "You descend the stairs." });
+                }
                 self.change_level(dest, Arrival::Stairs { from, up });
+                if tumble {
+                    let mut d = self.rng().rnd(3);
+                    if self.hero_has(nethack_content::Property::HalfPhdam) {
+                        d = (d + 1) / 2;
+                    }
+                    self.hurt_hero(d, if stair.ladder { "falling off a ladder" } else { "tumbling down a flight of stairs" });
+                }
                 let here = self.w.hero.pos;
                 for o in dropped {
                     self.place_here(o, here);

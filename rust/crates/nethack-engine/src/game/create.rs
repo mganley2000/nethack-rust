@@ -276,6 +276,7 @@ impl Game {
             exercise: [0; 6],
             in_water: false,
             stuck_in_lava: None,
+            wounded_legs: 0,
         };
 
         let signature = crate::save::catalog_signature(&cat);

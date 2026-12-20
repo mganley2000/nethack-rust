@@ -96,6 +96,7 @@ impl Game {
                         x.poisoned = poisoned;
                     }
                     self.place_here(o, p);
+                    self.stack_object(o);
                 }
             }
             TrapKind::FallingRock => {
@@ -117,7 +118,12 @@ impl Game {
                     self.msg("You notice a loose board below you.");
                     return;
                 }
-                self.msg("A board beneath you squeaks loudly.");
+                let note = self.lvl().trap_at(p).map(|t| t.note_name()).unwrap_or_default();
+                if self.hero_has(Property::Deaf) {
+                    self.msg("A board beneath you vibrates.");
+                } else {
+                    self.msg(format!("A board beneath you squeaks {note} loudly."));
+                }
                 self.event(GameEvent::Sound("squeak".into()));
                 for m in self.monsters_here() {
                     self.wake_monster(m);
@@ -141,7 +147,9 @@ impl Game {
                 }
                 self.msg("KAABLAMM!!!  You triggered a land mine!");
                 let t = self.rng().rn1(35, 41);
-                self.w.hero.props.add_timeout(Property::WoundedLegs, t);
+                self.wound_legs(crate::hero::LEFT_LEG, t);
+                let t = self.rng().rn1(35, 41);
+                self.wound_legs(crate::hero::RIGHT_LEG, t);
                 self.remove_trap_here(p);
                 self.lvl_mut().add_trap(TrapKind::Pit, p);
                 self.mark_trap_seen(p);
@@ -313,7 +321,7 @@ impl Game {
             }
             self.msg(format!("{name} {}rusts.", ["", "further ", "completely "][o.eroded as usize]));
         } else {
-            self.msg(format!("{name} looks completely rusty."));
+            self.msg(format!("{name} looks completely rusted."));
         }
     }
 
@@ -464,11 +472,21 @@ impl Game {
                 !self.damage_monster(id, d, Killer::Trap)
             }
             TrapKind::SqueakyBoard if !flies => {
+                let note = self.lvl().trap_at(m.pos).map(|t| t.note_name()).unwrap_or_default();
+                let deaf = self.hero_has(Property::Deaf);
                 if seen {
-                    self.msg(format!("A board beneath {} squeaks loudly.", self.mon_nam(id)));
-                } else {
-                    self.msg("You hear a distant squeak.");
+                    if !deaf {
+                        self.msg(format!("A board beneath {} squeaks {note} loudly.", self.mon_nam(id)));
+                        reveal = true;
+                    } else if !def.has(MonFlag::Mindless) {
+                        self.msg(format!("{} stops momentarily and appears to cringe.", capitalize(&self.mon_nam(id))));
+                    }
+                } else if !deaf {
+                    let range = if self.clear_line(self.w.hero.pos, m.pos) { crate::geom::BOLT_LIM + 1 } else { crate::geom::BOLT_LIM - 3 };
+                    let near = m.pos.dist2(self.w.hero.pos) <= range * range;
+                    self.msg(format!("You hear {note} squeak {}.", if near { "nearby" } else { "in the distance" }));
                 }
+                self.wake_nearto(m.pos, 40);
                 true
             }
             TrapKind::FallingRock => {

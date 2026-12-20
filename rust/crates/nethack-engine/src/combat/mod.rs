@@ -11,7 +11,7 @@ mod ranged;
 mod throw;
 mod uhitm;
 
-use nethack_content::{Attack, AttackType, Attribute, DamageType, GenFlag, MonFlag, MonsterKind, ObjectClass, Size};
+use nethack_content::{Attack, AttackType, Attribute, DamageType, GenFlag, MonFlag, MonsterClass, MonsterKind, ObjectClass, Size};
 
 use crate::event::{Actor, GameEvent};
 use crate::game::Game;
@@ -229,8 +229,15 @@ impl Game {
         let seen = self.can_see_monster(id);
         let name = self.mon_nam(id);
         if by == Killer::Hero && tell {
-            let verb = if self.cat.monster(m.kind).has(MonFlag::Undead) { "destroy" } else { "kill" };
-            self.msg(format!("You {verb} {name}!"));
+            let d = self.cat.monster(m.kind);
+            let nonliving = d.has(MonFlag::Undead) || matches!(d.class, MonsterClass::Golem | MonsterClass::Vortex) || d.id == "MANES";
+            let verb = if nonliving { "destroy" } else { "kill" };
+            let who = match (&m.name, m.is_tame() && seen) {
+                (_, false) => name.clone(),
+                (Some(n), true) => format!("poor {n}"),
+                (None, true) => format!("the poor {}", self.species_name(id)),
+            };
+            self.msg(format!("You {verb} {who}!"));
         }
         if self.monster_life_saved(id) {
             return;
@@ -241,7 +248,11 @@ impl Game {
                 self.w.hero.kills += 1;
                 if m.is_tame() {
                     self.w.hero.alignment_record -= 15;
-                    self.msg("You hear the shrieks of anguish!");
+                    self.msg(if self.hero_has(nethack_content::Property::Halluc) {
+                        "You hear the studio audience applaud!"
+                    } else {
+                        "You hear the rumble of distant thunder..."
+                    });
                 } else if m.peaceful {
                     self.w.hero.alignment_record -= 5;
                     let def = self.cat.monster(m.kind);

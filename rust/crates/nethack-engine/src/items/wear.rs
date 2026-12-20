@@ -170,7 +170,7 @@ impl Game {
             return Act::Took;
         }
         *self.armor_slot(category) = None;
-        self.msg(format!("You were wearing {}.", an(&self.xname(id))));
+        self.msg(format!("You were wearing {}.", self.doname(id)));
         let delay = self.otyp(id).map_or(0, |k| self.cat.object(k).delay);
         if delay > 1 {
             self.make_helpless(delay - 1, "You finish taking off your armor.");

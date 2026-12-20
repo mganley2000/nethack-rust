@@ -98,7 +98,7 @@ fn wield_and_change_armor() {
     let shield = g.w.hero.equipment.shield.unwrap();
     let ac = g.hero_ac();
     let out = submit(&mut g, Command::TakeOff(Some(shield)));
-    assert!(said(&out, "You were wearing a small shield."), "{:?}", messages(&out));
+    assert!(said(&out, "You were wearing an uncursed +3 small shield."), "{:?}", messages(&out));
     assert!(g.hero_ac() > ac);
     let out = submit(&mut g, Command::Wear(Some(shield)));
     assert!(said(&out, "You are now wearing a small shield."));
@@ -135,7 +135,7 @@ fn hostile_monsters_approach_and_bite() {
         let out = submit(&mut g, Command::Rest);
         if out.events.iter().any(|e| matches!(e, GameEvent::Attack { attacker: Actor::Monster(m), defender: Actor::Hero, .. } if *m == jackal)) {
             attacked = true;
-            assert!(said(&out, "The jackal bites!") || said(&out, "The jackal misses."), "{:?}", messages(&out));
+            assert!(said(&out, "The jackal bites!") || said(&out, "The jackal misses!") || said(&out, "The jackal just misses!"), "{:?}", messages(&out));
             break;
         }
     }

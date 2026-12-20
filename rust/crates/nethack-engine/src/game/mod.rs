@@ -353,6 +353,7 @@ impl Game {
                 } else if start == (self.here(), self.w.hero.pos) && !struggled && !self.is_over() {
                     self.pool_effects(false, None);
                 }
+                self.update_vision();
                 self.end_hero_action();
             }
             Act::Ask(prompt) => {

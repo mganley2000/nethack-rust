@@ -147,7 +147,14 @@ impl Game {
             self.passive_defense(&def, m.mlevel, true, false, &name, bare);
             return;
         }
-        self.msg(format!("You hit {name}!"));
+        let verb = match weapon.and_then(|w| self.otyp(w)).map(|k| self.cat.object(k)) {
+            Some(d) if d.armor == Some(nethack_content::ArmorCategory::Shield) || d.id == "HEAVY_IRON_BALL" => "bash",
+            Some(d) if d.skill.as_deref() == Some("P_WHIP") => "lash",
+            _ if self.cat.roles[self.w.hero.role].name == "Barbarian" => "smite",
+            _ => "hit",
+        };
+        let punct = if self.can_see_monster(id) && dmg > 4 { "!" } else { "." };
+        self.msg(format!("You {verb} {name}{punct}"));
         if let Some((w, p)) = poison {
             if self.weapon_poison_messages(p, w, id) {
                 self.passive_defense(&def, m.mlevel, true, false, &name, bare);

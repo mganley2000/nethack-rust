@@ -180,11 +180,11 @@ impl Game {
                 let t = self.rng().rn1(10, 25 - 12 * bc);
                 self.make_helpless(t, "You can move again.");
             }
+            "POT_SPEED" if self.hero_has(Property::WoundedLegs) && !cursed => self.heal_legs(),
             "POT_SPEED" => {
                 self.msg("You are suddenly moving much faster.");
                 let t = self.rng().rn1(10, 100 + 60 * bc);
                 props(self, Property::Fast, t);
-                self.w.hero.props.set_timeout(Property::WoundedLegs, 0);
             }
             "POT_LEVITATION" => {
                 if cursed {

@@ -64,7 +64,7 @@ fn an_open_prompt_survives_saving() {
     let mut copy = Game::load_from_str(&text, Arc::new(Catalog::builtin())).unwrap();
     assert!(matches!(copy.state(), TurnState::NeedChoice(_)));
     let out = copy.submit(Command::Choose(Choice::Dir(Dir::E))).unwrap();
-    assert!(said(&out, "The door opens.") || said(&out, "The door is stuck."), "{:?}", messages(&out));
+    assert!(said(&out, "The door opens.") || said(&out, "The door resists!"), "{:?}", messages(&out));
 }
 
 #[test]

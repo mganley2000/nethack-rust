@@ -184,6 +184,8 @@ impl Game {
                     self.place_here(obj, land);
                     if ball {
                         self.drop_ball(land, dir);
+                    } else {
+                        self.stack_object(obj);
                     }
                 }
                 return;
@@ -198,6 +200,8 @@ impl Game {
         self.place_here(obj, land);
         if ball {
             self.drop_ball(land, dir);
+        } else {
+            self.stack_object(obj);
         }
     }
 

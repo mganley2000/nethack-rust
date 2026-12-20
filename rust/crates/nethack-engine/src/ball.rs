@@ -164,9 +164,10 @@ impl Game {
                 }
                 TrapKind::BearTrap => {
                     self.msg(format!("{pull} bear trap!"));
-                    let side = if self.rng().rn2(3) != 0 { "left" } else { "right" };
+                    let left = self.rng().rn2(3) != 0;
+                    let side = if left { "left" } else { "right" };
                     let t = self.rng().rn1(1000, 500);
-                    self.w.hero.props.add_timeout(nethack_content::Property::WoundedLegs, t);
+                    self.wound_legs(if left { crate::hero::LEFT_LEG } else { crate::hero::RIGHT_LEG }, t);
                     self.msg(format!("Your {side} leg is severely damaged."));
                     let d = if self.hero_has(nethack_content::Property::HalfPhdam) { 1 } else { 2 };
                     self.hurt_hero(d, "leg damage from being pulled out of a bear trap");

@@ -329,10 +329,7 @@ impl Game {
                 }
                 self.msg("You feel in good health again.");
             }
-            Trouble::WoundedLegs => {
-                props.set_timeout(Property::WoundedLegs, 0);
-                self.msg("Your legs feel somewhat better.");
-            }
+            Trouble::WoundedLegs => self.heal_legs(),
             Trouble::Blind => {
                 props.set_timeout(Property::Blinded, 0);
                 self.msg("Your eyes feel better.");

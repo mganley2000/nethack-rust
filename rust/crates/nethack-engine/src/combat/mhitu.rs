@@ -30,6 +30,24 @@ fn hit_verb(at: AttackType) -> &'static str {
 }
 
 impl Game {
+    /// `could_seduce()` for a monster's attack on the hero.
+    fn could_seduce(&self, id: MonsterId, ad: DamageType) -> bool {
+        let Some(m) = self.mon(id) else { return false };
+        let d = self.cat.monster(m.kind);
+        if d.has(nethack_content::MonFlag::Animal) {
+            return false;
+        }
+        if m.invisible && !self.hero_has(Property::SeeInvis) && ad == DamageType::Seduce {
+            return false;
+        }
+        let nymph = d.class == nethack_content::MonsterClass::Nymph;
+        if !(nymph || d.id == "AMOROUS_DEMON") || !matches!(ad, DamageType::Seduce | DamageType::SuccubusSeduce | DamageType::StealItem) {
+            return false;
+        }
+        let hero_female = self.hero_gender() == crate::hero::Gender::Female;
+        m.female != hero_female || nymph
+    }
+
     /// `mattacku()`: every melee attack in the monster's table.
     pub(crate) fn monster_attacks_hero(&mut self, id: MonsterId) {
         if self.hero_out_of_reach_underwater(id) {
@@ -104,7 +122,13 @@ impl Game {
             let roll = self.rng().rnd(20 + i as i32);
             let name = capitalize(&self.mon_nam(id));
             if tmp.max(1) <= roll {
-                self.msg(format!("{name} misses."));
+                let seducer = !m.cancelled && self.could_seduce(id, a.ad);
+                if seducer {
+                    self.msg(format!("{name} pretends to be friendly."));
+                } else {
+                    self.msg(format!("{name} {}misses!", if tmp == roll { "just " } else { "" }));
+                }
+                self.interrupt();
                 self.event(GameEvent::Attack { attacker: Actor::Monster(id), defender: Actor::Hero, hit: false, damage: 0 });
                 continue;
             }

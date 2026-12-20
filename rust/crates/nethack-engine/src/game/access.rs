@@ -125,8 +125,26 @@ impl Game {
         self.place_object(id, key, pos);
     }
 
+    /// `stackobj()`: merge a floor object into a matching stack under it.
+    /// Returns the id that now holds it.
+    pub(crate) fn stack_object(&mut self, id: ObjectId) -> ObjectId {
+        let Some(ObjLoc::Floor { level, pos }) = self.obj(id).map(|o| o.loc) else { return id };
+        let pile = self.level(level).map(|l| l.objects_at(pos).to_vec()).unwrap_or_default();
+        let Some(other) = pile.into_iter().find(|o| *o != id && self.mergeable(*o, id)) else { return id };
+        let q = self.obj(id).map_or(0, |o| o.quantity);
+        self.detach_object(id);
+        self.w.objects.remove(id);
+        if let Some(o) = self.obj_mut(other) {
+            o.quantity += q;
+        }
+        other
+    }
+
     pub(crate) fn mergeable(&self, a: ObjectId, b: ObjectId) -> bool {
         let (Some(x), Some(y)) = (self.obj(a), self.obj(b)) else { return false };
+        if a != b && x.kind == y.kind && self.cat.object(x.kind).class == ObjectClass::Coin {
+            return true;
+        }
         a != b
             && x.kind == y.kind
             && self.cat.object(x.kind).mergeable

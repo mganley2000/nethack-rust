@@ -15,6 +15,31 @@ const STONING: [&str; 5] = [
 ];
 
 impl Game {
+    /// `set_wounded_legs()`.
+    pub(crate) fn wound_legs(&mut self, side: u8, turns: i32) {
+        self.w.hero.wounded_legs |= side;
+        self.w.hero.props.add_timeout(Property::WoundedLegs, turns);
+    }
+
+    /// `heal_legs()`.
+    pub(crate) fn heal_legs(&mut self) {
+        let both = self.w.hero.wounded_legs == crate::hero::LEFT_LEG | crate::hero::RIGHT_LEG;
+        self.w.hero.props.set_timeout(Property::WoundedLegs, 0);
+        self.w.hero.wounded_legs = 0;
+        self.msg(if both { "Your legs feel better." } else { "Your leg feels better." });
+    }
+
+    /// `legs_in_no_shape()`.
+    pub(crate) fn legs_in_no_shape(&mut self, for_what: &str) {
+        let (side, part, verb) = match self.w.hero.wounded_legs {
+            crate::hero::LEFT_LEG => ("left ", "leg", "is"),
+            crate::hero::RIGHT_LEG => ("right ", "leg", "is"),
+            3 => ("", "legs", "are"),
+            _ => ("", "leg", "is"),
+        };
+        self.msg(format!("Your {side}{part} {verb} in no shape for {for_what}."));
+    }
+
     /// Count down every timed property once per turn.
     pub(crate) fn timeout_tick(&mut self) {
         let mut ended = Vec::new();
@@ -79,7 +104,7 @@ impl Game {
             Property::Levitation => self.msg("You float gently to the floor."),
             Property::Invis => self.msg("You are no longer invisible."),
             Property::Deaf => self.msg("You can hear again."),
-            Property::WoundedLegs => self.msg("Your legs feel somewhat better."),
+            Property::WoundedLegs => self.heal_legs(),
             Property::Glib => self.msg("Your fingers are no longer slippery."),
             Property::SeeInvis | Property::Telepat => {}
             _ => {}

@@ -92,6 +92,9 @@ impl Game {
         if self.lvl().terrain(pos) == crate::world::Terrain::Altar {
             self.drop_on_altar(id);
         }
+        if self.obj(id).is_some_and(|o| matches!(o.loc, crate::entity::ObjLoc::Floor { .. })) {
+            self.stack_object(id);
+        }
         self.encumbrance_message(before);
         Act::Took
     }

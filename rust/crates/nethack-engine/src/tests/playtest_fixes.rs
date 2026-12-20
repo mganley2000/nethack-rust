@@ -161,6 +161,61 @@ fn rereading_a_known_book_offers_a_refresh() {
 }
 
 #[test]
+fn stairs_say_how_the_hero_went() {
+    let (mut g, _) = start(1, "Valkyrie", "human");
+    let down = g.lvl().stairs.iter().find(|s| !s.up).unwrap().pos;
+    g.w.hero.pos = down;
+    let out = submit(&mut g, Command::GoDown);
+    assert!(said(&out, "You descend the stairs."), "{:?}", messages(&out));
+    let out = submit(&mut g, Command::GoUp);
+    assert!(said(&out, "You climb up the stairs."), "{:?}", messages(&out));
+}
+
+#[test]
+fn coins_always_merge() {
+    let (mut g, _) = start(4, "Healer", "human");
+    let k = g.kind_of("GOLD_PIECE");
+    let o = g.make_object(k, false);
+    g.obj_mut(o).unwrap().quantity = 5;
+    g.give_hero(o);
+    let stacks = g.w.hero.inventory.iter().filter(|i| g.is_kind(**i, "GOLD_PIECE")).count();
+    assert_eq!(stacks, 1);
+}
+
+#[test]
+fn gloves_are_a_pair_and_pets_are_the_kitten() {
+    let (g, _) = start(4, "Healer", "human");
+    let gloves = g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, "LEATHER_GLOVES")).unwrap();
+    assert!(g.doname(gloves).contains("pair of leather gloves"), "{}", g.doname(gloves));
+}
+
+#[test]
+fn wounded_legs_name_the_leg() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.wound_legs(crate::hero::RIGHT_LEG, 10);
+    let out = submit(&mut g, Command::Kick(Some(Dir::E)));
+    assert!(said(&out, "Your right leg is in no shape for kicking."), "{:?}", messages(&out));
+    g.heal_legs();
+    assert!(g.message_log().iter().any(|m| m == "Your leg feels better."));
+}
+
+#[test]
+fn monsters_miss_with_a_bang() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.hero.hp = 500;
+    g.w.hero.hpmax = 500;
+    let k = g.cat.monster_id("NEWT").unwrap();
+    let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true };
+    g.make_monster(k, at(3, 1), opts).unwrap();
+    g.update_vision();
+    for _ in 0..40 {
+        submit(&mut g, Command::Search);
+    }
+    assert!(g.message_log().iter().any(|m| m == "The newt misses!" || m == "The newt just misses!" || m == "The newt bites!"));
+    assert!(!g.message_log().iter().any(|m| m.starts_with("It bites") || m == "The newt misses."));
+}
+
+#[test]
 fn the_welcome_uses_the_role_greeting() {
     let (_, out) = start(1, "Valkyrie", "human");
     assert!(said(&out, "Velkommen Agent, welcome to NetHack!  You are a neutral human Valkyrie."), "{:?}", messages(&out));

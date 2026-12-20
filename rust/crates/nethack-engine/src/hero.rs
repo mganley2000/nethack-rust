@@ -270,7 +270,13 @@ pub struct Hero {
     /// edge, and how far there is left to sink.
     #[serde(default)]
     pub stuck_in_lava: Option<(i32, i32)>,
+    /// Which legs are wounded (`EWounded_legs`): [`LEFT_LEG`], [`RIGHT_LEG`], or both.
+    #[serde(default)]
+    pub wounded_legs: u8,
 }
+
+pub const LEFT_LEG: u8 = 1;
+pub const RIGHT_LEG: u8 = 2;
 
 impl Hero {
     pub fn attr(&self, a: Attribute) -> i32 {

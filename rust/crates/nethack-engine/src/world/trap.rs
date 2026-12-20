@@ -126,11 +126,28 @@ pub struct Trap {
     /// A teleportation trap that always leads here (`teledest`).
     #[serde(default)]
     pub dest: Option<Pos>,
+    /// A squeaky board's pitch, 0..12 (`tnote`).
+    #[serde(default)]
+    pub note: u8,
 }
 
 impl Trap {
     pub fn new(kind: TrapKind, pos: Pos) -> Trap {
         let seen = matches!(kind, TrapKind::Hole | TrapKind::MagicPortal | TrapKind::VibratingSquare);
-        Trap { kind, pos, seen, ammo: 50, once: false, dest: None }
+        let note = ((pos.x * 7 + pos.y * 13).rem_euclid(12)) as u8;
+        Trap { kind, pos, seen, ammo: 50, once: false, dest: None, note }
+    }
+
+    /// `trapnote()`: "a C note", "an E flat".
+    pub fn note_name(&self) -> String {
+        const NAMES: [&str; 12] = [
+            "C note", "D flat", "D note", "E flat", "E note", "F note", "F sharp", "G note", "G sharp", "A note", "B flat", "B note",
+        ];
+        let n = NAMES[(self.note % 12) as usize];
+        if n.starts_with(['A', 'E', 'F']) {
+            format!("an {n}")
+        } else {
+            format!("a {n}")
+        }
     }
 }

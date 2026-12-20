@@ -13,7 +13,7 @@ impl Game {
     /// `dokick()` toward `dir`.
     pub(crate) fn kick(&mut self, dir: Dir) -> Act {
         if self.hero_has(Property::WoundedLegs) {
-            self.msg("Your legs cannot kick effectively.");
+            self.legs_in_no_shape("kicking");
             return Act::Free;
         }
         if self.levitating() {
@@ -68,7 +68,9 @@ impl Game {
                 let bonus = if self.martial() { self.w.hero.attr(Attribute::Dex) } else { 0 };
                 let luck = self.luck();
                 if self.w.rng.rnl(35, luck) < avg + bonus {
-                    let shatter = self.rng().rn2(2) == 0;
+                    let shop_door = self.shop_at(target).is_some()
+                        || self.lvl().rooms.iter().any(|r| matches!(r.kind, crate::world::RoomKind::Shop(_)) && r.doors.contains(&target));
+                    let shatter = self.w.hero.attr(Attribute::Str) > 18 && self.rng().rn2(5) == 0 && !shop_door;
                     let new = if shatter { DoorState::NoDoor } else { DoorState::Broken };
                     self.lvl_mut().set_terrain(target, Terrain::Door(new));
                     self.event(GameEvent::TerrainChanged { pos: target, terrain: Terrain::Door(new) });
@@ -76,7 +78,8 @@ impl Game {
                     self.shop_damage(target, t, crate::shopdmg::SHOP_DOOR_COST);
                     self.pay_for_damage("break", false);
                 } else {
-                    self.msg("WHAMM!!");
+                    let thwack = self.hero_has(Property::Deaf) || self.rng().rn2(3) == 0;
+                    self.msg(if thwack { "Thwack!!" } else { "Whammm!!" });
                 }
                 Act::Took
             }
@@ -86,7 +89,7 @@ impl Game {
                 } else {
                     self.msg("Dumb move!  You strain a muscle.");
                     let t = 5 + self.rng().rnd(5);
-                    self.w.hero.props.add_timeout(Property::WoundedLegs, t);
+                    self.wound_legs(crate::hero::RIGHT_LEG, t);
                 }
                 Act::Took
             }
@@ -102,7 +105,7 @@ impl Game {
                 self.msg("Ouch!  That hurts!");
                 if self.rng().rn2(3) == 0 {
                     let t = 5 + self.rng().rnd(5);
-                    self.w.hero.props.add_timeout(Property::WoundedLegs, t);
+                    self.wound_legs(crate::hero::RIGHT_LEG, t);
                 }
                 let dmg = self.rng().rnd(if con > 15 { 3 } else { 5 });
                 self.hurt_hero(dmg, "kicking a wall");
@@ -114,47 +117,88 @@ impl Game {
     /// Kicked objects slide; heavy ones hurt; locked boxes may burst open.
     fn kick_object(&mut self, obj: crate::ids::ObjectId, dir: Dir) -> Act {
         let at = self.w.hero.pos.step(dir);
-        let weight = self.obj_weight(obj);
-        let name = self.the_obj(obj);
-        let is_box = self.otyp(obj).is_some_and(|k| self.cat.object(k).container);
-        if self.is_kind(obj, "BOULDER") || weight > 400 && !is_box {
+        if self.is_kind(obj, "BOULDER") || self.lvl().trap_at(at).is_some_and(|t| t.kind.is_pit()) && self.w.hero.trapped.is_none() {
             self.msg("Ouch!  That hurts!");
             let con = self.w.hero.attr(Attribute::Con);
             let dmg = self.rng().rnd(if con > 15 { 3 } else { 5 });
             self.hurt_hero(dmg, "kicking a heavy object");
             return Act::Took;
         }
-        if is_box {
+        let gold = self.object_is_class(obj, nethack_content::ObjectClass::Coin);
+        let qty = self.obj(obj).map_or(1, |o| o.quantity);
+        let one_weight = if qty > 1 && !gold { self.obj_weight(obj) / qty.max(1) } else { self.obj_weight(obj) };
+        let mut range = self.str_score() / 2 - one_weight / 40;
+        if self.martial() {
+            range += self.rng().rnd(3);
+        }
+        let mut slide = false;
+        if self.lvl().terrain(at) == Terrain::Ice {
+            range += self.rng().rnd(3);
+            slide = true;
+        }
+        let beyond = at.step(dir);
+        if !beyond.is_ok() || !self.lvl().terrain(beyond).is_clear() || matches!(self.lvl().terrain(beyond), Terrain::Door(s) if s.blocks()) {
+            range = 1;
+        }
+        let what = if gold || qty == 1 {
+            self.doname(obj)
+        } else {
+            if let Some(o) = self.obj_mut(obj) {
+                o.quantity = 1;
+            }
+            let one = self.doname(obj);
+            if let Some(o) = self.obj_mut(obj) {
+                o.quantity = qty;
+            }
+            one
+        };
+        self.msg(format!("You kick {what}."));
+        if matches!(self.kind_id(obj).as_str(), "CHEST" | "LARGE_BOX" | "ICE_BOX") {
+            if range < 2 {
+                self.msg("THUD!");
+            }
+            let martial = self.martial();
             if self.obj(obj).is_some_and(|o| o.locked) {
-                if self.rng().rn2(5) == 0 {
+                if self.rng().rn2(5) == 0 || (martial && self.rng().rn2(2) == 0) {
                     if let Some(o) = self.obj_mut(obj) {
                         o.locked = false;
                     }
-                    self.msg("WHAMM!!  You break open the lock!");
-                } else {
-                    self.msg("WHAMM!!");
+                    self.msg("You break open the lock!");
+                    return Act::Took;
                 }
-            } else {
-                self.msg("WHAMM!!");
+            } else if self.rng().rn2(3) == 0 || (martial && self.rng().rn2(2) == 0) {
+                self.msg("The lid slams open, then falls shut.");
+                return Act::Took;
             }
+            if range < 2 {
+                return Act::Took;
+            }
+        } else if range < 2 {
+            self.msg("Thump!");
             return Act::Took;
         }
-        let range = ((self.str_score() / 2 - weight / 40).max(1)).min(8);
+        let obj = if qty > 1 && !gold { self.split_object(obj, 1) } else { obj };
+        if slide && !self.blind() {
+            let name = capitalize(&self.doname(obj));
+            let verb = if self.obj(obj).map_or(1, |o| o.quantity) > 1 { "slide" } else { "slides" };
+            let surface = self.surface(at);
+            self.msg(format!("Whee!  {name} {verb} across the {surface}."));
+        }
         let mut land = at;
-        for _ in 0..range {
+        for _ in 1..range {
             let next = land.step(dir);
-            if !next.is_ok() || !self.lvl().terrain(next).is_walkable() || self.monster_at(next).is_some() {
+            if !next.is_ok() || !self.lvl().terrain(next).is_clear() || matches!(self.lvl().terrain(next), Terrain::Door(s) if s.blocks()) {
                 break;
             }
             land = next;
+            if self.monster_at(next).is_some() {
+                break;
+            }
         }
-        if land == at {
-            self.msg(format!("{} doesn't come loose.", capitalize(&name)));
-            return Act::Took;
+        if land != at {
+            self.event(GameEvent::Projectile { from: at, to: land, object: self.xname(obj) });
         }
-        self.event(GameEvent::Projectile { from: at, to: land, object: self.xname(obj) });
         self.place_here(obj, land);
-        self.msg(format!("{} slides across the floor.", capitalize(&name)));
         Act::Took
     }
 }

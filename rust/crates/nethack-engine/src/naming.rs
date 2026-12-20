@@ -221,12 +221,14 @@ impl Game {
                 None => actual,
             },
             _ => {
-                if known || desc.is_none() {
-                    actual
-                } else if seen {
-                    desc.clone().unwrap_or(actual)
+                let name = if known || desc.is_none() { actual } else { desc.clone().unwrap_or(actual) };
+                let paired = matches!(def.armor, Some(nethack_content::ArmorCategory::Gloves | nethack_content::ArmorCategory::Boots)) || def.id == "LENSES";
+                if paired {
+                    format!("pair of {name}")
+                } else if def.id.ends_with("_DRAGON_SCALES") {
+                    format!("set of {name}")
                 } else {
-                    desc.clone().unwrap_or(actual)
+                    name
                 }
             }
         };
