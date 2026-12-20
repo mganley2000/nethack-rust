@@ -405,3 +405,185 @@ fn squeaky_board_notes_are_rolled_when_made() {
     let out = submit(&mut g, Command::Move(Dir::E));
     assert!(said(&out, &format!("A board beneath you squeaks {note} loudly.")), "{:?}", messages(&out));
 }
+
+fn kit_id(g: &Game, kind: &str) -> crate::ids::ObjectId {
+    g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, kind)).unwrap_or_else(|| panic!("missing {kind}"))
+}
+
+#[test]
+fn valkyrie_starts_with_an_alternate_weapon() {
+    let (g, out) = start(1, "Valkyrie", "human");
+    let spear = kit_id(&g, "SPEAR");
+    let dagger = kit_id(&g, "DAGGER");
+    assert_eq!(g.w.hero.equipment.weapon, Some(spear));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(dagger));
+    assert_ne!(g.w.hero.equipment.quiver, Some(dagger));
+    let line = out.view.inventory.iter().find(|e| e.id == dagger).unwrap();
+    assert_eq!(line.equipped.as_deref(), Some("alternate weapon; not wielded"));
+}
+
+#[test]
+fn swap_exchanges_primary_and_alternate() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let spear = g.w.hero.equipment.weapon.unwrap();
+    let dagger = g.w.hero.equipment.swap_weapon.expect("valkyrie dagger");
+    let out = submit(&mut g, Command::SwapWeapons);
+    assert_eq!(g.w.hero.equipment.weapon, Some(dagger));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(spear));
+    assert!(messages(&out).iter().any(|m| m.contains("dagger (weapon in hand)")), "{:?}", messages(&out));
+    assert!(messages(&out).iter().any(|m| m.contains("spear") && m.contains("alternate weapon; not wielded")), "{:?}", messages(&out));
+    let out = submit(&mut g, Command::SwapWeapons);
+    assert_eq!(g.w.hero.equipment.weapon, Some(spear));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(dagger));
+    assert!(messages(&out).iter().any(|m| m.contains("spear") && m.contains("weapon in hand")), "{:?}", messages(&out));
+}
+
+#[test]
+fn wielding_the_alternate_weapon_swaps() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let spear = g.w.hero.equipment.weapon.unwrap();
+    let dagger = g.w.hero.equipment.swap_weapon.unwrap();
+    let out = submit(&mut g, Command::Wield(Some(dagger)));
+    assert_eq!(g.w.hero.equipment.weapon, Some(dagger));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(spear));
+    assert!(messages(&out).iter().any(|m| m.contains("dagger (weapon in hand)")), "{:?}", messages(&out));
+}
+
+#[test]
+fn ranger_readies_bow_as_alternate_and_arrows_in_quiver() {
+    let (g, _) = start(1, "Ranger", "human");
+    let dagger = kit_id(&g, "DAGGER");
+    let bow = g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, "BOW") || g.is_kind(*o, "ELVEN_BOW")).expect("bow");
+    let arrows = g.w.hero.equipment.quiver.expect("arrows");
+    assert!(g.is_kind(arrows, "ARROW") || g.is_kind(arrows, "ELVEN_ARROW"));
+    assert_eq!(g.w.hero.equipment.weapon, Some(dagger));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(bow));
+}
+
+#[test]
+fn tourist_darts_go_in_the_quiver() {
+    let (g, _) = start(1, "Tourist", "human");
+    let darts = kit_id(&g, "DART");
+    assert_eq!(g.w.hero.equipment.quiver, Some(darts));
+    assert_eq!(g.w.hero.equipment.weapon, None);
+    assert_eq!(g.w.hero.equipment.swap_weapon, None);
+}
+
+#[test]
+fn a_welded_weapon_refuses_to_swap() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let spear = g.w.hero.equipment.weapon.unwrap();
+    let dagger = g.w.hero.equipment.swap_weapon.unwrap();
+    g.obj_mut(spear).unwrap().buc = crate::entity::Buc::Cursed;
+    let out = submit(&mut g, Command::SwapWeapons);
+    assert!(said(&out, "welded to your hand"), "{:?}", messages(&out));
+    assert_eq!(g.w.hero.equipment.weapon, Some(spear));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(dagger));
+}
+
+#[test]
+fn swapping_from_empty_hands_reports_no_secondary() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let spear = g.w.hero.equipment.weapon.unwrap();
+    let dagger = g.w.hero.equipment.swap_weapon.unwrap();
+    submit(&mut g, Command::Drop(Some(spear)));
+    assert_eq!(g.w.hero.equipment.weapon, None);
+    let out = submit(&mut g, Command::SwapWeapons);
+    assert_eq!(g.w.hero.equipment.weapon, Some(dagger));
+    assert_eq!(g.w.hero.equipment.swap_weapon, None);
+    assert!(said(&out, "You have no secondary weapon readied."), "{:?}", messages(&out));
+}
+
+#[test]
+fn dropping_the_alternate_weapon_clears_the_slot() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let spear = g.w.hero.equipment.weapon.unwrap();
+    let dagger = g.w.hero.equipment.swap_weapon.unwrap();
+    let out = submit(&mut g, Command::Drop(Some(dagger)));
+    assert!(!said(&out, "You cannot drop something you are wearing."), "{:?}", messages(&out));
+    assert_eq!(g.w.hero.equipment.weapon, Some(spear));
+    assert_eq!(g.w.hero.equipment.swap_weapon, None);
+    assert_eq!(g.lvl().objects_at(g.hero().pos), &[dagger]);
+}
+
+#[test]
+fn swapping_with_no_alternate_empties_the_hands() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let spear = g.w.hero.equipment.weapon.unwrap();
+    let dagger = g.w.hero.equipment.swap_weapon.unwrap();
+    submit(&mut g, Command::Drop(Some(dagger)));
+    let out = submit(&mut g, Command::SwapWeapons);
+    assert_eq!(g.w.hero.equipment.weapon, None);
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(spear));
+    assert!(said(&out, "You are bare handed."), "{:?}", messages(&out));
+    assert!(messages(&out).iter().any(|m| m.contains("spear") && m.contains("alternate weapon; not wielded")), "{:?}", messages(&out));
+}
+
+#[test]
+fn wielding_a_new_weapon_does_not_push_the_old_one() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let spear = g.w.hero.equipment.weapon.unwrap();
+    let dagger = g.w.hero.equipment.swap_weapon.unwrap();
+    let axe = give(&mut g, "AXE", 0);
+    let out = submit(&mut g, Command::Wield(Some(axe)));
+    assert_eq!(g.w.hero.equipment.weapon, Some(axe));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(dagger), "pushweapon is off");
+    assert!(g.hero().inventory.contains(&spear));
+    assert!(messages(&out).iter().any(|m| m.contains("axe (weapon in hand)")), "{:?}", messages(&out));
+}
+
+#[test]
+fn a_two_handed_swap_fails_while_wearing_a_shield() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let spear = g.w.hero.equipment.weapon.unwrap();
+    assert!(g.w.hero.equipment.shield.is_some());
+    let heavy = give(&mut g, "TWO_HANDED_SWORD", 0);
+    g.w.hero.equipment.swap_weapon = Some(heavy);
+    let out = submit(&mut g, Command::SwapWeapons);
+    assert!(said(&out, "You cannot wield a two-handed weapon while wearing a shield."), "{:?}", messages(&out));
+    assert_eq!(g.w.hero.equipment.weapon, Some(spear));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(heavy));
+}
+
+#[test]
+fn rogue_daggers_are_the_alternate_and_plural() {
+    let (g, out) = start(1, "Rogue", "human");
+    let sword = kit_id(&g, "SHORT_SWORD");
+    let daggers = kit_id(&g, "DAGGER");
+    assert_eq!(g.w.hero.equipment.weapon, Some(sword));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(daggers));
+    assert!(g.obj(daggers).unwrap().quantity > 1);
+    let line = out.view.inventory.iter().find(|e| e.id == daggers).unwrap();
+    assert_eq!(line.equipped.as_deref(), Some("alternate weapons; not wielded"));
+}
+
+#[test]
+fn samurai_and_knight_ready_a_secondary_weapon() {
+    let (g, _) = start(1, "Samurai", "human");
+    assert_eq!(g.w.hero.equipment.weapon, Some(kit_id(&g, "KATANA")));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(kit_id(&g, "SHORT_SWORD")));
+    let ya = kit_id(&g, "YA");
+    assert_eq!(g.w.hero.equipment.quiver, Some(ya));
+    let yumi = kit_id(&g, "YUMI");
+    assert!(!g.w.hero.equipment.is_equipped(yumi), "a third weapon stays in the pack");
+
+    let (g, _) = start(1, "Knight", "human");
+    assert_eq!(g.w.hero.equipment.weapon, Some(kit_id(&g, "LONG_SWORD")));
+    assert_eq!(g.w.hero.equipment.swap_weapon, Some(kit_id(&g, "LANCE")));
+}
+
+#[test]
+fn the_alternate_weapon_survives_saving_and_old_saves() {
+    let (g, _) = start(1, "Valkyrie", "human");
+    let dagger = g.w.hero.equipment.swap_weapon.expect("valkyrie dagger");
+    let text = g.save_to_string().unwrap();
+    let cat = Arc::new(Catalog::builtin());
+    let copy = Game::load_from_str(&text, cat.clone()).unwrap();
+    assert_eq!(copy.w.hero.equipment.swap_weapon, Some(dagger));
+    assert_eq!(copy.w.hero.equipment.weapon, g.w.hero.equipment.weapon);
+
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["data"]["hero"]["equipment"].as_object_mut().unwrap().remove("swap_weapon");
+    let old = Game::load_from_str(&v.to_string(), cat).unwrap();
+    assert_eq!(old.w.hero.equipment.swap_weapon, None, "missing field defaults empty");
+}

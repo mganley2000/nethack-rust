@@ -1,6 +1,6 @@
 //! Wielding, wearing, and taking off (`src/wield.c`, `src/do_wear.c`).
 
-use nethack_content::{ArmorCategory, ObjectClass};
+use nethack_content::{ArmorCategory, MonFlag, ObjectClass};
 
 use crate::entity::Buc;
 use crate::game::{Act, Game};
@@ -46,6 +46,87 @@ impl Game {
         }
     }
 
+    fn empty_handed_phrase(&self) -> &'static str {
+        if self.w.hero.equipment.gloves.is_some() { "empty handed" } else { "bare handed" }
+    }
+
+    fn cant_wield(&self) -> bool {
+        self.w.hero.polymorph.as_ref().is_some_and(|f| self.cat.monster(f.kind).has(MonFlag::NoHands))
+    }
+
+    /// `ready_weapon()`: put `wep` in the primary slot, or empty the hands.
+    fn ready_weapon(&mut self, wep: Option<ObjectId>) -> bool {
+        match wep {
+            None => {
+                if self.w.hero.equipment.weapon.is_some() {
+                    self.w.hero.equipment.weapon = None;
+                    self.msg(format!("You are {}.", self.empty_handed_phrase()));
+                } else {
+                    self.msg(format!("You are already {}.", self.empty_handed_phrase()));
+                }
+                true
+            }
+            Some(id) => {
+                let big = self.otyp(id).is_some_and(|k| self.cat.object(k).big);
+                if big && self.w.hero.equipment.shield.is_some() {
+                    self.msg("You cannot wield a two-handed weapon while wearing a shield.");
+                    return false;
+                }
+                if self.w.hero.equipment.quiver == Some(id) {
+                    self.w.hero.equipment.quiver = None;
+                }
+                if self.w.hero.equipment.swap_weapon == Some(id) {
+                    self.w.hero.equipment.swap_weapon = None;
+                }
+                if self.welded(id) {
+                    if let Some(o) = self.obj_mut(id) {
+                        o.buc_known = true;
+                    }
+                    let hands = if big { "hands" } else { "hand" };
+                    self.msg(format!("{} welds itself to your {hands}!", capitalize(&self.the_obj(id))));
+                    self.w.hero.equipment.weapon = Some(id);
+                } else {
+                    self.w.hero.equipment.weapon = Some(id);
+                    self.print_inventory_line(id);
+                }
+                true
+            }
+        }
+    }
+
+    /// `x` / `#swap` (`doswapweapon()`).
+    pub(crate) fn swap_weapons(&mut self) -> Act {
+        if self.cant_wield() {
+            self.msg("Don't be ridiculous!");
+            return Act::Free;
+        }
+        if let Some(cur) = self.w.hero.equipment.weapon.filter(|w| self.welded(*w)) {
+            self.msg(format!("{} is welded to your hand!", capitalize(&self.your_obj(cur))));
+            if let Some(o) = self.obj_mut(cur) {
+                o.buc_known = true;
+            }
+            return Act::Took;
+        }
+        let oldwep = self.w.hero.equipment.weapon;
+        let oldswap = self.w.hero.equipment.swap_weapon;
+        self.w.hero.equipment.swap_weapon = None;
+        if !self.ready_weapon(oldswap) {
+            self.w.hero.equipment.swap_weapon = oldswap;
+            return Act::Free;
+        }
+        if self.w.hero.equipment.weapon == oldwep {
+            self.w.hero.equipment.swap_weapon = oldswap;
+        } else {
+            self.w.hero.equipment.swap_weapon = oldwep;
+            if let Some(s) = oldwep {
+                self.print_inventory_line(s);
+            } else {
+                self.msg("You have no secondary weapon readied.");
+            }
+        }
+        Act::Took
+    }
+
     /// `w`.
     pub(crate) fn wield(&mut self, item: Option<ObjectId>) -> Act {
         let Some(id) = item else {
@@ -71,28 +152,14 @@ impl Game {
             }
             return Act::Took;
         }
+        if eq.swap_weapon == Some(id) {
+            return self.swap_weapons();
+        }
         if eq.worn().contains(&id) {
             self.msg("You cannot wield that while wearing it.");
             return Act::Free;
         }
-        let big = self.otyp(id).is_some_and(|k| self.cat.object(k).big);
-        if big && eq.shield.is_some() {
-            self.msg("You cannot wield a two-handed weapon while wearing a shield.");
-            return Act::Free;
-        }
-        if eq.quiver == Some(id) {
-            self.w.hero.equipment.quiver = None;
-        }
-        self.w.hero.equipment.weapon = Some(id);
-        self.print_inventory_line(id);
-        if self.welded(id) {
-            if let Some(o) = self.obj_mut(id) {
-                o.buc_known = true;
-            }
-            let hands = if big { "hands" } else { "hand" };
-            self.msg(format!("{} welds itself to your {hands}!", capitalize(&self.the_obj(id))));
-        }
-        Act::Took
+        if self.ready_weapon(Some(id)) { Act::Took } else { Act::Free }
     }
 
     /// `W`.

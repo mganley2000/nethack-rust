@@ -28,6 +28,8 @@ pub enum Command {
     PickUp(Option<Vec<ObjectId>>),
     Drop(Option<ObjectId>),
     Wield(Option<ObjectId>),
+    /// `x` / `#swap`: exchange the wielded weapon with the alternate.
+    SwapWeapons,
     Wear(Option<ObjectId>),
     TakeOff(Option<ObjectId>),
     PutOn(Option<ObjectId>),

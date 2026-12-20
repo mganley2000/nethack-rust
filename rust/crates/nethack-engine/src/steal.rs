@@ -74,7 +74,7 @@ impl Game {
     /// `remove_worn_item()` with its "The nymph takes off your cloak."
     fn thief_removes(&mut self, id: MonsterId, o: ObjectId) {
         let eq = &self.w.hero.equipment;
-        let verb = if eq.weapon == Some(o) || eq.quiver == Some(o) {
+        let verb = if eq.weapon == Some(o) || eq.swap_weapon == Some(o) || eq.quiver == Some(o) {
             "disarms"
         } else if [eq.left_ring, eq.right_ring, eq.amulet, eq.blindfold].contains(&Some(o)) {
             "removes"
@@ -191,7 +191,7 @@ impl Game {
                     return (0, None);
                 }
             }
-        } else if eq.weapon == Some(pick) || eq.quiver == Some(pick) {
+        } else if eq.weapon == Some(pick) || eq.swap_weapon == Some(pick) || eq.quiver == Some(pick) {
             self.thief_removes(id, pick);
         }
         let what = self.your_obj(pick);

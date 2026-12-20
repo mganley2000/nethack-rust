@@ -45,6 +45,7 @@ const W_ARMF: i64 = 0x20;
 const W_ARMU: i64 = 0x40;
 const W_WEP: i64 = 0x100;
 const W_QUIVER: i64 = 0x200;
+const W_SWAPWEP: i64 = 0x400;
 const W_AMUL: i64 = 0x10000;
 const W_RINGL: i64 = 0x20000;
 const W_RINGR: i64 = 0x40000;
@@ -784,6 +785,7 @@ impl Builder<'_> {
             let mask = o.rec.n("owornmask");
             for (bit, slot) in [
                 (W_WEP, &mut eq.weapon),
+                (W_SWAPWEP, &mut eq.swap_weapon),
                 (W_QUIVER, &mut eq.quiver),
                 (W_ARM, &mut eq.suit),
                 (W_ARMC, &mut eq.cloak),

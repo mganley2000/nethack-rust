@@ -203,7 +203,7 @@ impl Game {
     /// comes off.
     fn fit_polymorphed_gear(&mut self, id: ObjectId) {
         let eq = self.w.hero.equipment.clone();
-        if !eq.is_equipped(id) || eq.weapon == Some(id) || eq.quiver == Some(id) {
+        if !eq.is_equipped(id) || eq.weapon == Some(id) || eq.swap_weapon == Some(id) || eq.quiver == Some(id) {
             return;
         }
         let Some(def) = self.otyp(id).map(|k| self.cat.object(k).clone()) else { return };

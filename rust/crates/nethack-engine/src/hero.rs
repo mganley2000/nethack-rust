@@ -61,6 +61,9 @@ impl Alignment {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Equipment {
     pub weapon: Option<ObjectId>,
+    /// Secondary weapon (`uswapwep`), exchanged with `x`.
+    #[serde(default)]
+    pub swap_weapon: Option<ObjectId>,
     pub quiver: Option<ObjectId>,
     pub suit: Option<ObjectId>,
     pub cloak: Option<ObjectId>,
@@ -79,6 +82,7 @@ impl Equipment {
     pub fn all(&self) -> Vec<ObjectId> {
         [
             self.weapon,
+            self.swap_weapon,
             self.quiver,
             self.suit,
             self.cloak,
@@ -97,9 +101,9 @@ impl Equipment {
         .collect()
     }
 
-    /// Items that change AC or grant properties (everything but the quiver).
+    /// Items that change AC or grant properties (not weapon, swap, or quiver).
     pub fn worn(&self) -> Vec<ObjectId> {
-        self.all().into_iter().filter(|o| Some(*o) != self.quiver && Some(*o) != self.weapon).collect()
+        self.all().into_iter().filter(|o| Some(*o) != self.quiver && Some(*o) != self.weapon && Some(*o) != self.swap_weapon).collect()
     }
 
     pub fn is_equipped(&self, o: ObjectId) -> bool {
@@ -109,6 +113,7 @@ impl Equipment {
     pub fn unequip(&mut self, o: ObjectId) {
         for slot in [
             &mut self.weapon,
+            &mut self.swap_weapon,
             &mut self.quiver,
             &mut self.suit,
             &mut self.cloak,

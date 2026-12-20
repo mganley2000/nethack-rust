@@ -2,7 +2,7 @@
 
 Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
 
-The workspace is green at 321 tests (305 in the engine); `tests/playtest_fixes.rs` holds the regression tests for this round.
+The workspace is green at 335 tests (319 in the engine); `tests/playtest_fixes.rs` holds the regression tests for this round.
 
 ## Fixed
 
@@ -24,6 +24,7 @@ The workspace is green at 321 tests (305 in the engine); `tests/playtest_fixes.r
 | Dip | Slippery hands at a fountain, sink, or pool can be chosen with `-` and washed. | |
 | Traps | A squeaky board's pitch is rolled when the trap is made, preferring an unused note. | |
 | Enlightenment | The Miscellaneous section reports total elapsed playing time. | |
+| Weapons | Alternate-weapon slot (`uswapwep`): starting kits ready a secondary, `x` / `#swap` exchanges it with the primary, wielding the alternate swaps, inventory shows “alternate weapon; not wielded”. | |
 
 ## Not bugs (vanilla does the same)
 
@@ -37,7 +38,6 @@ The workspace is green at 321 tests (305 in the engine); `tests/playtest_fixes.r
 
 ## Still open
 
-- No alternate-weapon slot, so a Valkyrie's dagger is quivered rather than readied for `x`.
 - Lanes not reached last round: Sokoban, Quest, Castle, Gehennom, endgame, robbery and Kops, bones, polymorph effects.
 
 ## Replays

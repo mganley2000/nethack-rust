@@ -299,21 +299,24 @@ impl Game {
         let e = &self.w.hero.equipment;
         let label = if e.weapon == Some(id) {
             let two = self.otyp(id).is_some_and(|k| self.cat.object(k).big);
-            if two { "weapon in hands" } else { "weapon in hand" }
+            if two { "weapon in hands".to_string() } else { "weapon in hand".to_string() }
+        } else if e.swap_weapon == Some(id) {
+            let plural = self.obj(id).is_some_and(|o| o.quantity > 1);
+            format!("alternate weapon{}; not wielded", if plural { "s" } else { "" })
         } else if e.quiver == Some(id) {
-            "in quiver"
+            "in quiver".to_string()
         } else if e.left_ring == Some(id) {
-            "on left hand"
+            "on left hand".to_string()
         } else if e.right_ring == Some(id) {
-            "on right hand"
+            "on right hand".to_string()
         } else if e.blindfold == Some(id) {
-            "being worn"
+            "being worn".to_string()
         } else if e.worn().contains(&id) {
-            "being worn"
+            "being worn".to_string()
         } else {
             return None;
         };
-        Some(label.to_string())
+        Some(label)
     }
 
     /// "the long sword" style.

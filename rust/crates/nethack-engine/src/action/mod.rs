@@ -32,6 +32,7 @@ impl Game {
             PickUp(chosen) => self.pick_up(chosen),
             Drop(item) => self.drop_item(item),
             Wield(item) => self.wield(item),
+            SwapWeapons => self.swap_weapons(),
             Wear(item) => self.wear(item),
             TakeOff(item) => self.take_off(item),
             PutOn(item) => self.put_on(item),

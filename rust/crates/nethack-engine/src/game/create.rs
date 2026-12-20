@@ -615,16 +615,15 @@ impl Game {
         }
         let eq = &self.w.hero.equipment;
         if def.class == ObjectClass::Weapon || matches!(def.id.as_str(), "TIN_OPENER" | "FLINT" | "ROCK") || (def.class == ObjectClass::Tool && def.skill.is_some()) {
-            let missile = def.ammo;
             let shield_blocks = eq.shield.is_some() && def.big;
-            if missile {
+            if def.is_ammo() || def.is_missile() {
                 if eq.quiver.is_none() {
                     self.w.hero.equipment.quiver = Some(id);
                 }
             } else if eq.weapon.is_none() && !shield_blocks {
                 self.w.hero.equipment.weapon = Some(id);
-            } else if eq.quiver.is_none() && def.mergeable {
-                self.w.hero.equipment.quiver = Some(id);
+            } else if eq.swap_weapon.is_none() {
+                self.w.hero.equipment.swap_weapon = Some(id);
             }
         }
         if def.class == ObjectClass::Spbook && def.id != "SPE_BLANK_PAPER" && !self.w.hero.spells.iter().any(|s| s.book == kind) {

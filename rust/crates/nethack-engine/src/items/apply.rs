@@ -205,6 +205,12 @@ impl Game {
                 self.msg(format!("{} is welded to your hand!", capitalize(&self.your_obj(w))));
                 return Act::Free;
             }
+            if self.w.hero.equipment.swap_weapon == Some(tool) {
+                self.w.hero.equipment.swap_weapon = None;
+            }
+            if self.w.hero.equipment.quiver == Some(tool) {
+                self.w.hero.equipment.quiver = None;
+            }
             self.w.hero.equipment.weapon = Some(tool);
             self.msg(format!("You are now wielding {}.", self.the_obj(tool)));
         }

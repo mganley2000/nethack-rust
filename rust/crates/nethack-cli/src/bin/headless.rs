@@ -42,9 +42,9 @@ Commands (one per line):
   hjklyubn / 12346789     move
   F<dir>  fight           m<dir>  move without fighting
   . rest   s search   o open   c close   < up   > down
-  , pickup   d drop   w wield   W wear   T take off   P put on   R remove
+  , pickup   d drop   w wield   x swap   W wear   T take off   P put on   R remove
   e eat   q quaff   r read   z zap   t throw   f fire   Z cast   a apply
-  p pay   E engrave   ^D kick   #pray #sit #chat #loot #offer #dip #enhance
+  p pay   E engrave   ^D kick   #pray #sit #chat #loot #offer #dip #enhance #swap
   i inventory   ? help   S save   Q quit
   Prompt answers: y/n, a direction, an inventory letter, a menu index or
   letter, several letters for a multi-select menu, free text, or x,y.
@@ -413,6 +413,7 @@ fn extended(name: &str) -> Option<Command> {
         "pay" => Command::Pay,
         "enhance" => Command::Enhance(None),
         "dip" => Command::Dip { item: None, into: None },
+        "swap" => Command::SwapWeapons,
         "search" => Command::Search,
         "up" => Command::GoUp,
         "down" => Command::GoDown,
@@ -530,6 +531,7 @@ fn parse_key(c: char) -> Result<Action, String> {
         ',' => Action::Cmd(Command::PickUp(None)),
         'd' => Action::Cmd(Command::Drop(None)),
         'w' => Action::Cmd(Command::Wield(None)),
+        'x' => Action::Cmd(Command::SwapWeapons),
         'W' => Action::Cmd(Command::Wear(None)),
         'T' => Action::Cmd(Command::TakeOff(None)),
         'P' => Action::Cmd(Command::PutOn(None)),
@@ -576,6 +578,7 @@ fn parse_words(verb: &str, arg: Option<&str>, view: &PlayerView) -> Option<Resul
         "pickup" => cmd(Command::PickUp(None)),
         "drop" => cmd(Command::Drop(item())),
         "wield" => cmd(Command::Wield(item())),
+        "swap" => cmd(Command::SwapWeapons),
         "wear" => cmd(Command::Wear(item())),
         "takeoff" => cmd(Command::TakeOff(item())),
         "puton" => cmd(Command::PutOn(item())),
@@ -964,6 +967,8 @@ mod tests {
         assert_eq!(parse_idle("Fl", &v).unwrap(), Action::Cmd(Command::Fight(Dir::E)));
         assert_eq!(parse_idle("mj", &v).unwrap(), Action::Cmd(Command::MoveOnly(Dir::S)));
         assert_eq!(parse_idle("#pray", &v).unwrap(), Action::Cmd(Command::Pray));
+        assert_eq!(parse_idle("x", &v).unwrap(), Action::Cmd(Command::SwapWeapons));
+        assert_eq!(parse_idle("#swap", &v).unwrap(), Action::Cmd(Command::SwapWeapons));
         assert_eq!(parse_idle("move east", &v).unwrap(), Action::Cmd(Command::Move(Dir::E)));
         assert_eq!(parse_idle(">", &v).unwrap(), Action::Cmd(Command::GoDown));
         assert!(matches!(parse_idle("{\"Move\":\"N\"}", &v).unwrap(), Action::Cmd(Command::Move(Dir::N))));

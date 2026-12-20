@@ -73,6 +73,7 @@ pub fn input(key: &KeyEvent) -> Input {
         ',' => Command::PickUp(None),
         'd' => Command::Drop(None),
         'w' => Command::Wield(None),
+        'x' => Command::SwapWeapons,
         'W' => Command::Wear(None),
         'T' => Command::TakeOff(None),
         'P' => Command::PutOn(None),
@@ -110,6 +111,7 @@ pub fn extended(name: &str) -> Option<Command> {
         "pay" => Command::Pay,
         "enhance" => Command::Enhance(None),
         "dip" => Command::Dip { item: None, into: None },
+        "swap" => Command::SwapWeapons,
         "search" => Command::Search,
         "up" => Command::GoUp,
         "down" => Command::GoDown,
@@ -120,9 +122,9 @@ pub fn extended(name: &str) -> Option<Command> {
 pub const HELP: &[&str] = &[
     "Movement: hjklyubn, arrow keys, or the number pad.  F<dir> fights.",
     ". rest   s search   o open   c close   < up   > down   ^D kick",
-    ", pick up   d drop   w wield   W wear   T take off   P put on   R remove",
+    ", pick up   d drop   w wield   x swap   W wear   T take off   P put on   R remove",
     "e eat   q quaff   r read   z zap   t throw   f fire   Z cast   a apply",
-    "i inventory   # extended command (pray, sit, chat, loot, offer, pay, dip)",
+    "i inventory   # extended command (pray, sit, chat, loot, offer, pay, dip, swap)",
     "^R redraw   S save and quit   Q quit without saving",
 ];
 
@@ -143,5 +145,7 @@ mod tests {
         assert_eq!(input(&key('>')), Input::Cmd(Command::GoDown));
         assert_eq!(aim(&key('<')), Some(Aim::Up));
         assert_eq!(extended("Pray"), Some(Command::Pray));
+        assert_eq!(input(&key('x')), Input::Cmd(Command::SwapWeapons));
+        assert_eq!(extended("swap"), Some(Command::SwapWeapons));
     }
 }
