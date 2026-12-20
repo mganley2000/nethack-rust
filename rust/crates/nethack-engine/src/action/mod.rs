@@ -21,7 +21,10 @@ impl Game {
                 self.search();
                 Act::Took
             }
-            Open(None) | Close(None) | Kick(None) | Chat(None) => Act::Ask(direction_prompt("In what direction?")),
+            Chat(None) if self.quote_floor_prices() => Act::Took,
+            Chat(None) if self.w.hero.in_water => self.chat(crate::geom::Dir::N),
+            Chat(None) => Act::Ask(direction_prompt("Talk to whom? (in what direction)")),
+            Open(None) | Close(None) | Kick(None) => Act::Ask(direction_prompt("In what direction?")),
             Open(Some(d)) => self.open_door(d),
             Close(Some(d)) => self.close_door(d),
             GoUp => self.climb(true),

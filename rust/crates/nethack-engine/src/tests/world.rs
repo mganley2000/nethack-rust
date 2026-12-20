@@ -263,6 +263,30 @@ fn shopkeepers_greet_sell_and_buy() {
 }
 
 #[test]
+fn shopkeepers_quote_prices_and_welcome_back() {
+    let (mut g, keeper) = shop_game();
+    let name = g.mon(keeper).unwrap().name.clone().unwrap();
+    for _ in 0..3 {
+        submit(&mut g, Command::Move(Dir::N));
+    }
+    let k = g.kind_of("DAGGER");
+    let o = g.make_object(k, false);
+    let here = g.hero().pos;
+    for x in g.lvl().objects_at(here).to_vec() {
+        g.detach_object(x);
+    }
+    g.place_here(o, here);
+    let out = submit(&mut g, Command::Chat(None));
+    assert!(said(&out, ", price ") && said(&out, " zorkmids"), "{:?}", messages(&out));
+    submit(&mut g, Command::Move(Dir::S));
+    submit(&mut g, Command::Move(Dir::S));
+    let out = submit(&mut g, Command::Move(Dir::N));
+    let back = submit(&mut g, Command::Move(Dir::N));
+    let all: Vec<String> = messages(&out).into_iter().chain(messages(&back)).collect();
+    assert!(all.iter().any(|m| m.contains(&format!("Welcome again to {name}'s general store!"))), "{all:?}");
+}
+
+#[test]
 fn leaving_without_paying_angers_the_shopkeeper() {
     let (mut g, keeper) = shop_game();
     let inside = at(1, 1);

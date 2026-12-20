@@ -832,19 +832,30 @@ impl Game {
         let debit = self.keeper_state(k).map_or(0, |s| s.debit);
         if debit > 0 {
             let credit = self.keeper_state(k).map_or(0, |s| s.credit);
+            self.msg(format!("You owe {name} {debit} zorkmids for the use of merchandise."));
             if self.hero_gold() + credit < debit {
-                self.msg(format!("You don't have enough money to pay {name} the {debit} zorkmids you owe."));
-                return Act::Free;
+                self.msg(format!("But you don't have enough gold{}.", if credit > 0 { " or credit" } else { "" }));
+                return Act::Took;
             }
-            let cash = self.use_credit(k, debit);
+            let cash = if credit >= debit {
+                self.msg("Your debt is covered by your credit.");
+                0
+            } else if credit == 0 {
+                self.msg("You pay that debt.");
+                debit
+            } else {
+                self.msg("That debt is partially offset by your credit.");
+                self.msg("You pay the remainder.");
+                debit - credit
+            };
             self.take_hero_gold(cash);
             if cash > 0 {
                 self.give_monster_gold(k, cash);
             }
             if let Some(s) = self.mon_mut(k).and_then(|m| m.shopkeeper_mut()) {
+                s.credit = (credit - debit).max(0);
                 s.debit = 0;
             }
-            self.msg(format!("You pay {name} {debit} zorkmids for the damage and the goods you used up."));
         }
         for o in self.w.hero.inventory.clone() {
             let Some(x) = self.obj(o).cloned() else { continue };
@@ -882,18 +893,102 @@ impl Game {
     /// Per-turn shopkeeper bookkeeping (debts persist; nothing else yet).
     pub(crate) fn shop_upkeep(&mut self) {}
 
+    /// `#chat` on shop goods: `shop_object()` and `price_quote()`.
+    pub(crate) fn quote_floor_prices(&mut self) -> bool {
+        if self.hero_has(nethack_content::Property::Deaf) || self.blind() || self.w.hero.in_water {
+            return false;
+        }
+        let here = self.w.hero.pos;
+        let Some((_, Some(k))) = self.shop_at(here) else { return false };
+        if self.mon(k).is_none_or(|m| m.asleep || m.frozen > 0) || self.keeper_state(k).is_some_and(|s| s.angry) {
+            return false;
+        }
+        let goods: Vec<ObjectId> = self.lvl().objects_at(here).iter().copied().filter(|o| !self.object_is_class(*o, ObjectClass::Coin)).collect();
+        if goods.is_empty() {
+            return false;
+        }
+        let quote = |g: &Game, o: ObjectId| {
+            let each = g.obj(o).map_or(1, |x| x.quantity) > 1;
+            let cost = if g.obj(o).is_some_and(|x| x.no_charge) { 0 } else { g.unit_price(o) };
+            (cost, each)
+        };
+        if goods.len() > 1 {
+            self.msg("Fine goods for sale:");
+            for o in goods {
+                let (cost, each) = quote(self, o);
+                let price = if cost == 0 { "no charge".to_string() } else { format!("{cost} zorkmids{}", if each { " each" } else { "" }) };
+                self.msg(format!("{}, {price}", self.doname(o)));
+            }
+            return true;
+        }
+        let o = goods[0];
+        let (cost, each) = quote(self, o);
+        let name = crate::naming::capitalize(&self.doname(o));
+        if cost == 0 {
+            self.msg(format!("\"{name}, no charge!\""));
+        } else {
+            let tail = self.shk_embellish(o, cost);
+            self.msg(format!("\"{name}, price {cost} zorkmids{}{tail}\"", if each { " each" } else { "" }));
+        }
+        true
+    }
+
+    /// `shk_embellish()`.
+    fn shk_embellish(&mut self, o: ObjectId, cost: i64) -> &'static str {
+        if self.rng().rn2(3) == 0 {
+            let mut choice = self.rng().rn2(5);
+            if choice == 0 {
+                choice = if cost < 100 { 1 } else if cost < 500 { 2 } else { 3 };
+            }
+            match choice {
+                4 if cost >= 10 => {
+                    let Some(def) = self.otyp(o).map(|k| self.cat.object(k)) else { return "." };
+                    if def.class == ObjectClass::Food {
+                        return ", gourmets' delight!";
+                    }
+                    let known = self.otyp(o).is_some_and(|k| self.w.discoveries.is_known(&self.cat, k));
+                    let magic = if known {
+                        def.magic
+                    } else {
+                        matches!(def.class, ObjectClass::Amulet | ObjectClass::Ring | ObjectClass::Wand | ObjectClass::Potion | ObjectClass::Scroll | ObjectClass::Spbook)
+                    };
+                    return if magic { ", painstakingly developed!" } else { ", superb craftsmanship!" };
+                }
+                3 => return ", finest quality.",
+                2 => return ", an excellent choice.",
+                1 => return ", a real bargain.",
+                _ => {}
+            }
+        } else if self.obj(o).is_some_and(|x| x.artifact.is_some()) {
+            return ", one of a kind!";
+        }
+        "."
+    }
+
     /// The shopkeeper's side of `#chat`.
     pub(crate) fn shopkeeper_chat(&mut self, k: MonsterId) {
         let name = self.keeper_name(k);
         let owed = self.bill(k);
         if self.keeper_state(k).is_some_and(|s| s.angry) {
             self.msg(format!("{name} mentions how much {} dislikes non-paying customers.", self.pronoun(k)));
-        } else if owed > 0 {
+        } else if self.keeper_state(k).is_some_and(|s| s.following) {
+            self.msg(format!("\"{} {}!  Didn't you forget to pay?\"", self.hello(true), self.w.hero.name));
+        } else if owed > self.keeper_state(k).map_or(0, |s| s.debit) {
             self.msg(format!("{name} says that your bill comes to {owed} zorkmids."));
+        } else if let Some(debit) = self.keeper_state(k).map(|s| s.debit).filter(|d| *d > 0) {
+            let him = if self.mon(k).is_some_and(|m| m.female) { "her" } else { "him" };
+            self.msg(format!("{name} reminds you that you owe {him} {debit} zorkmids."));
         } else if let Some(credit) = self.keeper_state(k).map(|s| s.credit).filter(|c| *c > 0) {
-            self.msg(format!("{name} reminds you that you have {credit} zorkmids of credit available."));
+            self.msg(format!("{name} encourages you to use your {credit} zorkmids of credit."));
         } else {
-            self.msg(format!("{name} talks about the problem of shoplifters."));
+            let gold = self.monster_gold(k);
+            if gold < 50 {
+                self.msg(format!("{name} complains that business is bad."));
+            } else if gold > 4000 {
+                self.msg(format!("{name} says that business is good."));
+            } else {
+                self.msg(format!("{name} talks about the problem of shoplifters."));
+            }
         }
     }
 }
