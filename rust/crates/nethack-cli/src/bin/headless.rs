@@ -4,7 +4,7 @@
 //! the map, status, messages, and any prompt, and can record a transcript.
 //! No terminal raw mode, so agents and scripts can drive a game.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -338,8 +338,8 @@ impl Recorder {
         fs::create_dir_all(dir)?;
         Ok(Recorder {
             dir: dir.to_path_buf(),
-            transcript: OpenOptions::new().create(true).append(true).open(dir.join("transcript.log"))?,
-            commands: OpenOptions::new().create(true).append(true).open(dir.join("commands.txt"))?,
+            transcript: File::create(dir.join("transcript.log"))?,
+            commands: File::create(dir.join("commands.txt"))?,
         })
     }
 
@@ -429,6 +429,7 @@ fn item_letter(view: &PlayerView, c: char) -> Option<nethack_engine::ObjectId> {
 enum Action {
     Cmd(Command),
     Inventory,
+    Look,
     Help,
     Save,
     Quit,
@@ -456,6 +457,7 @@ fn parse_idle(line: &str, view: &PlayerView) -> Result<Action, String> {
     let lower = t.to_ascii_lowercase();
     match lower.as_str() {
         "i" | "inv" | "inventory" => return Ok(Action::Inventory),
+        ":" | "look" => return Ok(Action::Look),
         "?" | "help" => return Ok(Action::Help),
         "s!" | "save" => return Ok(Action::Save),
         "q!" | "quit" | "exit" => return Ok(Action::Quit),
@@ -694,6 +696,11 @@ fn parse_menu(t: &str, options: &[MenuOption], multiple: bool) -> Result<Option<
 fn find_menu<'a>(tok: &str, options: &'a [MenuOption]) -> Result<&'a MenuOption, String> {
     if tok.len() == 1 {
         let c = tok.chars().next().unwrap();
+        // Menus that list inventory label their options "x - thing".
+        let labelled = |o: &&MenuOption| o.label.starts_with(&format!("{c} - ")) || (c == '-' && o.label.starts_with("- "));
+        if let Some(o) = options.iter().find(labelled) {
+            return Ok(o);
+        }
         if let Some(i) = (0..options.len()).find(|i| menu_letter(*i) == c) {
             return Ok(&options[i]);
         }
@@ -748,6 +755,20 @@ fn command_lines(opts: &Options) -> Result<Box<dyn Iterator<Item = io::Result<St
     } else {
         Ok(Box::new(io::BufReader::new(io::stdin()).lines()))
     }
+}
+
+/// `:` from what the view shows of the hero's square.
+fn look_text(view: &PlayerView) -> String {
+    let Some(c) = view.cell(view.hero) else { return "You see no objects here.".into() };
+    let mut s = String::new();
+    if let Some(t) = c.terrain.filter(|t| !matches!(t, nethack_engine::world::Terrain::Room | nethack_engine::world::Terrain::Corridor)) {
+        s.push_str(&format!("There is {} here.\n", t.description()));
+    }
+    match &c.object {
+        Some(o) => s.push_str(&format!("You see here {} (top of the pile).", o.name)),
+        None => s.push_str("You see no objects here."),
+    }
+    s
 }
 
 fn finish_game(game: &Game, dir: &Path) {
@@ -853,6 +874,7 @@ fn main() {
             match parse_idle(&line, &view) {
                 Ok(Action::Cmd(c)) => cmd = Some(c),
                 Ok(Action::Inventory) => show_inv = true,
+                Ok(Action::Look) => println!("{}", look_text(&view)),
                 Ok(Action::Help) => show_help = true,
                 Ok(Action::Save) => do_save = true,
                 Ok(Action::Quit) => do_quit = true,
@@ -885,6 +907,11 @@ fn main() {
         if let Some(c) = cmd {
             match game.submit(c) {
                 Ok(out) => {
+                    for e in &out.events {
+                        if let GameEvent::BonesLoaded { key } = e {
+                            save::remove_bones_file(&opts.dir.join("bones"), *key);
+                        }
+                    }
                     view = out.view.clone();
                     state = out.state.clone();
                     submitted += 1;

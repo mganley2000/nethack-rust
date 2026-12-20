@@ -12,9 +12,9 @@ cargo run -q -p nethack-cli --bin nethack-headless -- --seed 1 --role Valkyrie -
 
 Then type one command per line. Useful flags: `--script FILE`, `--max-commands N`, `--quiet`, `--json`, `--import FILE`, `--load FILE`.
 
-`--help` lists keys. After each command the tool prints the ASCII map (`@` is the hero), status, messages, and any prompt with how to answer it. `i` lists inventory. `cancel` aborts a prompt. `quit` leaves.
+`--help` lists keys. After each command the tool prints the ASCII map (`@` is the hero), status, messages, and any prompt with how to answer it. `i` lists inventory, `:` looks at your square. In a menu that lists inventory letters, answer with the letter shown (`-` for fingers). `cancel` aborts a prompt. `quit` leaves.
 
-Each `--out` folder gets `transcript.log`, `commands.txt`, `last.txt`, and `last.json`. Re-read those instead of guessing what happened.
+Each `--out` folder gets a fresh `transcript.log`, `commands.txt`, `last.txt`, and `last.json` per run. Re-read those instead of guessing what happened. `--load` leaves the save file in place so a lane can reload it; the interactive client deletes it like vanilla.
 
 The vanilla C tree in this repo is the behavior reference. If a message, refusal, or outcome looks wrong, say what vanilla would do when you can check it.
 
