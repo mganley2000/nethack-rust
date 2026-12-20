@@ -349,7 +349,7 @@ impl Builder<'_> {
                 to: key_of(br.rec("end2")),
                 kind: match br.n("type") {
                     3 => LinkKind::Portal,
-                    1 => LinkKind::NoDown,
+                    1 | 2 => LinkKind::NoDown,
                     _ => LinkKind::Stairs,
                 },
                 up: br.flag("end1_up"),
@@ -462,7 +462,13 @@ impl Builder<'_> {
         for s in &v.stairs {
             let p = pos(s.n("sx"), s.n("sy"));
             let to = s.rec("tolev");
-            let dest = (to.n("dlevel") > 0).then(|| key_of(to));
+            // `savestairs()` writes a same-dungeon destination relative to this level.
+            let mut dest = key_of(to);
+            if dest.dungeon == key.dungeon {
+                dest.level = (to.n("dlevel") + key.level as i64) as u8;
+            }
+            let leaves = self.w.dungeon.branches.iter().any(|b| b.kind == LinkKind::NoDown && b.from == key && b.to == dest);
+            let dest = (dest.level > 0 && !leaves).then_some(dest);
             if dest.is_some_and(|k| k.dungeon != key.dungeon) {
                 lvl.branch = dest.map(|k| (p, k));
             }

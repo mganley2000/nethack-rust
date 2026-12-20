@@ -93,6 +93,21 @@ fn the_pet_monsters_and_map_come_across() {
 }
 
 #[test]
+fn the_imported_downstairs_lead_to_level_two() {
+    let g = import();
+    let w = g.world();
+    let lvl = w.levels.iter().find(|l| l.key == g.hero().level).unwrap();
+    let down = lvl.stairs.iter().find(|s| !s.up).unwrap();
+    assert_eq!(down.dest, Some(LevelKey::new(0, 2)), "{:?}", lvl.stairs);
+    assert!(lvl.stairs.iter().filter(|s| s.up).all(|s| s.dest.is_none()), "{:?}", lvl.stairs);
+    let mut w = g.world().clone();
+    w.hero.pos = down.pos;
+    let mut g = Game::from_imported_world(w, Arc::new(Catalog::builtin()));
+    let out = g.submit(Command::GoDown).unwrap();
+    assert_eq!(g.hero().level, LevelKey::new(0, 2), "{:?}", out.events);
+}
+
+#[test]
 fn an_imported_game_plays_and_saves() {
     let mut g = import();
     for _ in 0..10 {
