@@ -8,6 +8,7 @@ use super::*;
 use crate::command::TurnState;
 use crate::entity::Buc;
 use crate::geom::{Aim, Dir};
+use crate::ids::MonsterId;
 use crate::world::level::looted;
 use crate::world::{Room, RoomKind};
 
@@ -337,5 +338,267 @@ fn zapping_polymorph_down_changes_the_pile() {
         if let Some(x) = g.obj(*o) {
             assert_eq!(g.cat.object(x.kind).class, g.cat.object(*k).class, "polymorph keeps the class");
         }
+    }
+}
+
+// ----- a gremlin hero in water -----
+
+#[test]
+fn a_gremlin_hero_multiplies_in_water() {
+    let mut multiplied = false;
+    for seed in 0..10 {
+        let mut g = arena("Valkyrie", POND);
+        calm(&mut g);
+        g.w.rng = crate::rng::Rng::new(seed);
+        let k = g.cat.monster_id("GREMLIN").unwrap();
+        g.w.hero.polymorph = Some(crate::hero::PolyForm { kind: k, hp: 20, hpmax: 20, turns_left: 500 });
+        submit(&mut g, Command::MoveOnly(Dir::E));
+        if !log_has(&g, "You multiply!") {
+            continue;
+        }
+        multiplied = true;
+        let clone = g.monsters_here().into_iter().find(|m| g.mon(*m).unwrap().kind == k).expect("the copy");
+        let c = g.mon(clone).unwrap();
+        assert!(c.is_tame());
+        assert_eq!(c.name.as_deref(), Some(g.hero().name.as_str()));
+        let form = g.hero().polymorph.clone().unwrap();
+        assert_eq!((form.hp, form.hpmax), (10, 10), "half the hit points went to the copy");
+        assert!(g.hero().in_water, "gremlins swim");
+        break;
+    }
+    assert!(multiplied);
+}
+
+// ----- underwater -----
+
+fn underwater() -> Game {
+    let mut g = arena("Valkyrie", POND);
+    calm(&mut g);
+    g.w.hero.props.intrinsic.insert(Property::MagicalBreathing);
+    submit(&mut g, Command::MoveOnly(Dir::E));
+    assert!(g.hero().in_water);
+    g
+}
+
+#[test]
+fn some_things_cannot_be_done_underwater() {
+    let mut g = underwater();
+    let out = submit(&mut g, Command::Chat(Some(Dir::E)));
+    assert!(said(&out, "Your speech is unintelligible underwater."));
+    let whistle = give(&mut g, "TIN_WHISTLE");
+    let out = submit(&mut g, Command::Apply { item: Some(whistle), aim: None, target: None });
+    assert!(said(&out, "You blow bubbles through your"), "{:?}", messages(&out));
+    let lamp = give(&mut g, "OIL_LAMP");
+    g.obj_mut(lamp).unwrap().fuel = 100;
+    let out = submit(&mut g, Command::Apply { item: Some(lamp), aim: None, target: None });
+    assert!(said(&out, "This is not a diving lamp."));
+    assert!(!g.obj(lamp).unwrap().lit);
+    let out = submit(&mut g, Command::Sit);
+    assert!(said(&out, "You sit down on the muddy bottom."));
+    let out = submit(&mut g, Command::Quaff(None));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "Drink the water around you?"), "{:?}", out.state);
+    let out = choose(&mut g, Choice::Yes).unwrap();
+    assert!(said(&out, "Do you know what lives in this water?"));
+}
+
+#[test]
+fn only_swimmers_can_reach_a_hero_underwater() {
+    let mut g = underwater();
+    let hero = g.hero().pos;
+    let opts = crate::gen::MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true };
+    let jackal = g.make_monster(g.cat.monster_id("JACKAL").unwrap(), hero.step(Dir::W), opts).unwrap();
+    let before = g.message_log().len();
+    for _ in 0..10 {
+        g.monster_attacks_hero(jackal);
+    }
+    assert_eq!(g.message_log().len(), before, "the jackal can't get at the hero");
+    g.delete_monster(jackal, false);
+    let eel = g.make_monster(g.cat.monster_id("GIANT_EEL").unwrap(), hero.step(Dir::E), opts).unwrap();
+    sturdy(&mut g);
+    for _ in 0..10 {
+        g.monster_attacks_hero(eel);
+    }
+    assert!(g.message_log().len() > before, "an eel can");
+}
+
+#[test]
+fn taking_off_magical_breathing_underwater_means_drowning() {
+    let mut g = arena("Valkyrie", POND);
+    calm(&mut g);
+    let amulet = give(&mut g, "AMULET_OF_MAGICAL_BREATHING");
+    g.w.hero.equipment.amulet = Some(amulet);
+    submit(&mut g, Command::MoveOnly(Dir::E));
+    assert!(g.hero().in_water);
+    let out = submit(&mut g, Command::Remove(Some(amulet)));
+    assert!(said(&out, "You suddenly inhale an unhealthy amount of water!"), "{:?}", messages(&out));
+    assert!(said(&out, "You try to crawl out of the water."));
+    assert!(!g.hero().in_water);
+}
+
+// ----- shops -----
+
+const SHOP: &[&str] = &[
+    "-------",
+    "|.....|",
+    "|.....|",
+    "|.....|",
+    "---+---",
+    "   .   ",
+    "   @   ",
+];
+
+fn shop_game() -> (Game, MonsterId) {
+    let mut g = arena("Valkyrie", SHOP);
+    calm(&mut g);
+    let (a, b) = (at(1, 1), at(5, 3));
+    let idx = g.lvl().rooms.len();
+    g.lvl_mut().rooms.push(Room { lx: a.x, ly: a.y, hx: b.x, hy: b.y, lit: true, kind: RoomKind::Ordinary, doors: vec![at(3, 4)], ..Default::default() });
+    for y in a.y..=b.y {
+        for x in a.x..=b.x {
+            g.lvl_mut().cells.get_mut(Pos::new(x, y)).unwrap().room = Some(idx as u8);
+        }
+    }
+    g.lvl_mut().set_terrain(at(3, 4), Terrain::Door(crate::world::DoorState::NoDoor));
+    assert!(g.make_shop(idx, crate::world::ShopKind::General));
+    for o in g.lvl().objects.iter().flat_map(|(_, v)| v.clone()).collect::<Vec<_>>() {
+        g.destroy_object(o);
+    }
+    let keeper = g.lvl().rooms[idx].keeper.unwrap();
+    g.w.hero.pos = at(1, 2);
+    g.update_vision();
+    (g, keeper)
+}
+
+#[test]
+fn polymorphing_shop_goods_angers_the_shopkeeper() {
+    let (mut g, keeper) = shop_game();
+    let spot = g.hero().pos;
+    for k in ["DAGGER", "RING_MAIL", "APPLE"] {
+        let o = g.make_object(g.kind_of(k), false);
+        g.place_here(o, spot);
+    }
+    assert!(g.lvl().objects_at(spot).iter().all(|o| g.sale_price(*o).is_some()));
+    g.polymorph_pile(spot);
+    assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().angry, "{:?}", g.message_log());
+    assert!(log_has(&g, "gets angry!"));
+}
+
+#[test]
+fn destroying_shop_goods_puts_them_on_the_bill() {
+    let (mut g, keeper) = shop_game();
+    let spot = at(3, 2);
+    let o = g.make_object(g.kind_of("DAGGER"), false);
+    g.place_here(o, spot);
+    g.obj_mut(o).unwrap().quantity = 1;
+    let price = g.unit_price(o);
+    g.charge_for_lost_goods(o, 1);
+    assert_eq!(g.mon(keeper).unwrap().shopkeeper().unwrap().debit, price);
+    assert!(log_has(&g, "You owe"));
+    g.w.hero.pos = at(3, 6);
+    g.update_vision();
+    let o2 = g.make_object(g.kind_of("DAGGER"), false);
+    g.place_here(o2, spot);
+    g.charge_for_lost_goods(o2, 1);
+    assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().angry, "a thief outside the shop");
+}
+
+// ----- spellbooks -----
+
+#[test]
+fn spellbooks_fade_after_four_readings() {
+    let mut g = arena("Valkyrie", POND);
+    calm(&mut g);
+    let book = give(&mut g, "SPE_FORCE_BOLT");
+    for _ in 0..4 {
+        g.finish_study(book);
+    }
+    assert!(g.is_kind(book, "SPE_FORCE_BOLT"));
+    let out = submit(&mut g, Command::Apply { item: Some(book), aim: None, target: None });
+    assert!(said(&out, "ink in this spellbook is extremely faded."), "{:?}", messages(&out));
+    g.finish_study(book);
+    assert!(log_has(&g, "This spellbook is too faint to be read any more."));
+    assert!(g.is_kind(book, "SPE_BLANK_PAPER"));
+}
+
+#[test]
+fn polymorphed_spellbooks_wear_out() {
+    let mut g = arena("Valkyrie", POND);
+    calm(&mut g);
+    let book = give(&mut g, "SPE_FORCE_BOLT");
+    g.obj_mut(book).unwrap().studied = 3;
+    g.poly_obj(book);
+    assert!(g.is_kind(book, "SPE_BLANK_PAPER") || g.is_kind(book, "SPE_NOVEL"), "a fourth wear blanks it: {:?}", g.kind_id(book));
+    let fresh = give(&mut g, "SPE_FORCE_BOLT");
+    g.obj_mut(fresh).unwrap().studied = 2;
+    g.poly_obj(fresh);
+    if !g.is_kind(fresh, "SPE_BLANK_PAPER") && !g.is_kind(fresh, "SPE_NOVEL") {
+        assert_eq!(g.obj(fresh).unwrap().studied, 3);
+        g.finish_study(fresh);
+        assert!(log_has(&g, "This spellbook is too faint to read even once."));
+    }
+}
+
+// ----- lava -----
+
+const LAVA: &[&str] = &["-------", "|@....|", "-------"];
+
+#[test]
+fn fire_resistance_means_sinking_into_lava() {
+    let mut g = arena("Valkyrie", LAVA);
+    calm(&mut g);
+    sturdy(&mut g);
+    g.w.hero.props.intrinsic.insert(Property::FireRes);
+    let lava = at(2, 1);
+    g.lvl_mut().set_terrain(lava, Terrain::Lava);
+    let out = submit(&mut g, Command::MoveOnly(Dir::E));
+    assert!(said(&out, "You sink into the molten lava, but it only burns slightly!"), "{:?}", messages(&out));
+    assert!(g.hero().stuck_in_lava.is_some());
+    let out = submit(&mut g, Command::Rest);
+    assert!(said(&out, "You sink deeper into the lava."));
+    let mut freed = false;
+    for _ in 0..12 {
+        let out = submit(&mut g, Command::Move(Dir::W));
+        if said(&out, "You pull yourself to the edge of the lava.") {
+            freed = true;
+            break;
+        }
+        assert!(said(&out, "You are stuck in the lava."));
+    }
+    assert!(freed && g.hero().stuck_in_lava.is_none());
+    submit(&mut g, Command::Move(Dir::W));
+    assert_eq!(g.hero().pos, at(1, 1));
+}
+
+#[test]
+fn staying_in_lava_is_fatal() {
+    let mut g = arena("Valkyrie", LAVA);
+    calm(&mut g);
+    sturdy(&mut g);
+    g.w.hero.props.intrinsic.insert(Property::FireRes);
+    let lava = at(2, 1);
+    g.lvl_mut().set_terrain(lava, Terrain::Lava);
+    g.w.hero.pos = lava;
+    g.w.hero.stuck_in_lava = Some((5, 2));
+    submit(&mut g, Command::Rest);
+    submit(&mut g, Command::Rest);
+    assert!(log_has(&g, "You sink below the surface and die."));
+    match &g.w.state {
+        TurnState::GameOver(e) => assert_eq!(e.cause, "dissolved in molten lava"),
+        s => panic!("{s:?}"),
+    }
+}
+
+#[test]
+fn lava_without_fire_resistance_burns_to_a_crisp() {
+    let mut g = arena("Valkyrie", LAVA);
+    calm(&mut g);
+    g.lvl_mut().set_terrain(at(2, 1), Terrain::Lava);
+    let scroll = give(&mut g, "SCR_LIGHT");
+    submit(&mut g, Command::MoveOnly(Dir::E));
+    assert!(log_has(&g, "You fall into the molten lava!") && log_has(&g, "You burn to a crisp..."));
+    assert!(g.obj(scroll).is_none(), "paper burns up");
+    match &g.w.state {
+        TurnState::GameOver(e) => assert_eq!(e.cause, "burned by molten lava"),
+        s => panic!("{s:?}"),
     }
 }

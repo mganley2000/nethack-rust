@@ -598,6 +598,9 @@ impl Builder<'_> {
             Buc::Uncursed
         };
         o.spe = r.n("spe") as i32;
+        if self.cat.object(kind).class == nethack_content::ObjectClass::Spbook {
+            o.studied = r.n("usecount") as i32;
+        }
         o.known = r.flag("known");
         o.buc_known = r.flag("bknown");
         o.desc_known = r.flag("dknown");
@@ -888,6 +891,10 @@ impl Builder<'_> {
         h.trapped = trapped;
         h.held_by = held;
         h.in_water = u.flag("uinwater");
+        // `TT_LAVA`: the low byte of `utrap` is struggling left, the next
+        // byte how far there is left to sink.
+        let utrap = u.n("utrap");
+        h.stuck_in_lava = (u.n("utraptype") == 4 && utrap > 0).then(|| ((utrap & 0xff) as i32, ((utrap >> 8) & 0xff) as i32));
         h.quest = quest;
         h.protection = u.n("uspellprot") as i32;
         h.spell_prot_time = u.n("usptime") as i32;

@@ -22,6 +22,13 @@ impl Game {
     /// The hero is on a fountain or sink and may drink from it.
     pub(crate) fn drink_here(&mut self) -> Option<Act> {
         let t = self.lvl().terrain(self.w.hero.pos);
+        if self.w.hero.in_water && !matches!(t, Terrain::Fountain | Terrain::Sink) {
+            if !self.confirmed(Confirm::DrinkFountain) {
+                return Some(Act::Confirm(Confirm::DrinkFountain, "Drink the water around you?".into()));
+            }
+            self.msg("Do you know what lives in this water?");
+            return Some(Act::Took);
+        }
         if !matches!(t, Terrain::Fountain | Terrain::Sink) || self.levitating() {
             return None;
         }
@@ -48,6 +55,19 @@ impl Game {
         }
         if let Some((kind, _)) = self.w.hero.trapped {
             self.msg(format!("You sit down in the {}.", kind.name()));
+            return Act::Took;
+        }
+        if let Some((escape, depth)) = self.w.hero.stuck_in_lava {
+            self.msg("You sit in the molten lava!");
+            let more = self.rng().rnd(4);
+            self.w.hero.stuck_in_lava = Some((escape + more, depth));
+            let dice = if self.hero_has(Property::FireRes) { 1 } else { 10 };
+            let d = self.rng().d(dice, 10);
+            self.hurt_hero(d, "sitting in lava");
+            return Act::Took;
+        }
+        if self.w.hero.in_water {
+            self.msg("You sit down on the muddy bottom.");
             return Act::Took;
         }
         match self.lvl().terrain(here) {

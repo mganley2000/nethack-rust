@@ -89,7 +89,14 @@ pub struct Object {
     /// The monster a corpse came from, as it was when it died (`OMONST`).
     #[serde(default)]
     pub traits: Option<Box<crate::entity::Monster>>,
+    /// Times a spellbook has been studied (`spestudied`); it fades out
+    /// after [`MAX_SPELL_STUDY`] readings.
+    #[serde(default)]
+    pub studied: i32,
 }
+
+/// Readings a spellbook takes before fading (`MAX_SPELL_STUDY`).
+pub const MAX_SPELL_STUDY: i32 = 3;
 
 impl Object {
     pub fn new(kind: ObjectKind) -> Object {
@@ -121,6 +128,7 @@ impl Object {
             fuel: 0,
             diluted: false,
             traits: None,
+            studied: 0,
         }
     }
 

@@ -266,6 +266,10 @@ pub struct Hero {
     /// Swimming or wading under the surface of a pool (`u.uinwater`).
     #[serde(default)]
     pub in_water: bool,
+    /// Sinking in lava (`TT_LAVA`): moves of struggling left to reach the
+    /// edge, and how far there is left to sink.
+    #[serde(default)]
+    pub stuck_in_lava: Option<(i32, i32)>,
 }
 
 impl Hero {

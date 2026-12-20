@@ -48,6 +48,10 @@ impl Game {
             return Act::Took;
         }
         let dir = self.confused_direction(dir);
+        if self.w.hero.stuck_in_lava.is_some() {
+            let to = self.w.hero.pos.step(dir);
+            return self.struggle_in_lava(to);
+        }
         let dir = match self.water_turbulence(dir) {
             Ok(d) => d,
             Err(act) => return act,
@@ -510,6 +514,7 @@ impl Game {
         self.w.hero.trapped = None;
         self.w.hero.held_by = None;
         self.w.hero.in_water = false;
+        self.w.hero.stuck_in_lava = None;
         self.w.occupation = None;
         if let Some(m) = self.monster_at(pos) {
             match self.free_spot_near(pos) {

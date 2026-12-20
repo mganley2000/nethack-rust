@@ -222,6 +222,9 @@ impl Game {
     /// The ranged half of `mattacku()`: attack items, missiles, ray spells,
     /// then breath, spit, and gaze.
     fn monster_ranged_attack(&mut self, id: MonsterId) {
+        if self.hero_out_of_reach_underwater(id) {
+            return;
+        }
         if self.monster_attacks_with_item(id) {
             return;
         }

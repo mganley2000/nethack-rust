@@ -435,6 +435,9 @@ impl Game {
         if self.w.hero.in_water && !self.is_pool_at(to) {
             self.pool_effects(false, None);
         }
+        if self.w.hero.stuck_in_lava.is_some() && self.lvl().terrain(to) != crate::world::Terrain::Lava {
+            self.w.hero.stuck_in_lava = None;
+        }
         let (was, now) = (self.lvl().room_at(from), self.lvl().room_at(to));
         let shop_door = |g: &Game, p: Pos| {
             g.lvl().rooms.iter().position(|r| matches!(r.kind, RoomKind::Shop(_)) && r.doors.contains(&p))

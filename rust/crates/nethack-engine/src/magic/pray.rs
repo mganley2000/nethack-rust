@@ -17,6 +17,7 @@ enum Trouble {
     Stoned,
     Slimed,
     Strangled,
+    Lava,
     Sick,
     Starving,
     Hit,
@@ -66,6 +67,9 @@ impl Game {
         }
         if timed(Property::Strangled) {
             t.push(Trouble::Strangled);
+        }
+        if h.stuck_in_lava.is_some() {
+            t.push(Trouble::Lava);
         }
         if timed(Property::Sick) {
             t.push(Trouble::Sick);
@@ -277,6 +281,11 @@ impl Game {
                     self.destroy_object(a);
                 }
                 self.msg("Your amulet vanishes!");
+            }
+            Trouble::Lava => {
+                self.w.hero.stuck_in_lava = None;
+                self.teleport_hero_anywhere();
+                self.rescued_from_lava();
             }
             Trouble::Sick => {
                 props.set_timeout(Property::Sick, 0);

@@ -160,6 +160,10 @@ impl Game {
                 self.w.hero.props.set_timeout(Property::Strangled, 0);
                 self.msg("You can breathe more easily!");
             }
+            "AMULET_OF_MAGICAL_BREATHING" if self.w.hero.in_water && !self.cant_drown() => {
+                self.msg("You suddenly inhale an unhealthy amount of water!");
+                self.drown(None);
+            }
             "BLINDFOLD" | "TOWEL" if !self.blind() => self.msg("You can see again."),
             k => {
                 if let Some(a) = ring_attribute(k) {

@@ -145,6 +145,10 @@ impl Game {
     /// `throwspell()`: a fireball or cone of cold cast at Skilled asks
     /// where to land.
     fn throw_spell(&mut self, cold: bool) {
+        if self.w.hero.in_water {
+            self.msg("You're joking!  In this weather?");
+            return;
+        }
         if self.lvl().special.as_deref() == Some("water") {
             self.msg("You had better wait for the sun to come out.");
             return;

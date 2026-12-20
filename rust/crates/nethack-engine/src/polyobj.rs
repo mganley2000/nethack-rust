@@ -53,6 +53,8 @@ impl Game {
     /// class, keeping it where it is. Returns whether its type changed.
     pub(crate) fn poly_obj(&mut self, id: ObjectId) -> bool {
         let Some(old) = self.obj(id).cloned() else { return false };
+        let shop_goods = self.sale_price(id).is_some() || old.unpaid;
+        let goods_spot = self.object_spot(id);
         let odef = self.cat.object(old.kind).clone();
         let mut kind = old.kind;
         for _ in 0..3 {
@@ -72,7 +74,7 @@ impl Game {
         new.inv_letter = old.inv_letter;
         new.quantity = old.quantity;
         new.no_charge = old.no_charge;
-        new.unpaid = old.unpaid;
+        new.unpaid = false;
         new.age = old.age;
         if matches!(ndef.class, ObjectClass::Wand | ObjectClass::Weapon | ObjectClass::Armor) {
             new.spe = old.spe;
@@ -126,6 +128,14 @@ impl Game {
                 while self.cat.object(kind).id == "SPE_POLYMORPH" {
                     kind = first.as_deref().and_then(|f| self.rnd_class(f, "SPE_BLANK_PAPER")).unwrap_or(kind);
                 }
+                new.studied = old.studied;
+                if !matches!(self.cat.object(kind).id.as_str(), "SPE_BLANK_PAPER" | "SPE_NOVEL") {
+                    new.studied = old.studied + 1;
+                    if new.studied > crate::entity::object::MAX_SPELL_STUDY {
+                        kind = self.kind_of("SPE_BLANK_PAPER");
+                        new.studied = self.rng().rn2(new.studied);
+                    }
+                }
             }
             ObjectClass::Gem => {
                 let n = self.rng().rnd(4);
@@ -148,7 +158,45 @@ impl Game {
         if odef.id == "BOULDER" || kind == self.kind_of("BOULDER") {
             self.update_vision();
         }
+        if shop_goods {
+            self.shop_goods_altered(goods_spot);
+        }
         changed
+    }
+
+    /// The end of `poly_obj()`: the shopkeeper whose goods were changed
+    /// turns on the hero.
+    fn shop_goods_altered(&mut self, spot: Pos) {
+        let Some(k) = self.shop_at(spot).and_then(|(_, k)| k) else { return };
+        let angry = self.mon(k).is_some_and(|m| !m.peaceful || m.shopkeeper().is_some_and(|s| s.angry));
+        if angry {
+            self.msg(format!("{} is furious!", self.keeper_name(k)));
+        } else {
+            self.hot_pursuit(k);
+        }
+    }
+
+    /// `addtobill()` or `stolen_value()` for shop goods about to be destroyed:
+    /// the hero owes for them, or is a thief if outside the shop.
+    pub(crate) fn charge_for_lost_goods(&mut self, id: ObjectId, quantity: i32) {
+        if self.sale_price(id).is_none() {
+            return;
+        }
+        let spot = self.object_spot(id);
+        let Some((room, Some(k))) = self.shop_at(spot) else { return };
+        let price = self.unit_price(id) * quantity as i64;
+        let hero_inside = self.shop_at(self.w.hero.pos).is_some_and(|(r, _)| r == room);
+        if hero_inside {
+            self.add_shop_debit(price);
+        } else {
+            if self.can_see_monster(k) {
+                let hero = self.w.hero.name.clone();
+                self.msg(format!("{} booms: \"{hero}, you are a thief!\"", self.keeper_name(k)));
+            } else if !self.hero_has(nethack_content::Property::Deaf) {
+                self.msg("You hear a scream, \"Thief!\"");
+            }
+            self.hot_pursuit(k);
+        }
     }
 
     /// A worn item that changed into something that can't be worn there
@@ -217,12 +265,9 @@ impl Game {
                 }
             }
         }
-        let gone = if o.quantity > 1 {
-            let n = self.rng().rnd(o.quantity - 1);
-            self.split_object(id, n)
-        } else {
-            id
-        };
+        let n = if o.quantity > 1 { self.rng().rnd(o.quantity - 1) } else { 1 };
+        self.charge_for_lost_goods(id, n);
+        let gone = if o.quantity > 1 { self.split_object(id, n) } else { id };
         self.destroy_object(gone);
     }
 
@@ -269,7 +314,9 @@ impl Game {
             }
             let same = self.otyp(o).is_some_and(|k| self.cat.object(k).material == material);
             if same == (self.rng().rn2(minwt + 1) != 0) {
-                minwt -= self.obj(o).map_or(1, |x| x.quantity);
+                let q = self.obj(o).map_or(1, |x| x.quantity);
+                self.charge_for_lost_goods(o, q);
+                minwt -= q;
                 self.destroy_object(o);
             }
         }

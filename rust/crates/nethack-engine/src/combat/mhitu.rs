@@ -32,6 +32,9 @@ fn hit_verb(at: AttackType) -> &'static str {
 impl Game {
     /// `mattacku()`: every melee attack in the monster's table.
     pub(crate) fn monster_attacks_hero(&mut self, id: MonsterId) {
+        if self.hero_out_of_reach_underwater(id) {
+            return;
+        }
         let Some(m) = self.mon(id).cloned() else { return };
         if self.monster_attacks_with_item(id) {
             return;

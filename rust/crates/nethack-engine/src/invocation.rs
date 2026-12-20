@@ -68,7 +68,9 @@ impl Game {
         self.msg(format!("You ring {}.", self.the_obj(bell)));
         let mut learn = false;
         let mut wake = false;
-        if invoking && ordinary {
+        if self.w.hero.in_water {
+            self.msg("But the sound is muffled.");
+        } else if invoking && ordinary {
             self.msg("But it makes no sound.");
             learn = true;
         } else if ordinary {
@@ -211,6 +213,10 @@ impl Game {
             if self.w.hero.inventory.iter().any(|i| self.is_kind(*i, "WAX_CANDLE") || self.is_kind(*i, "TALLOW_CANDLE")) {
                 self.msg(format!("To attach candles, apply them instead of the {name}."));
             }
+            return Act::Free;
+        }
+        if self.w.hero.in_water {
+            self.msg("You cannot make fire under water.");
             return Act::Free;
         }
         if o.buc == Buc::Cursed {

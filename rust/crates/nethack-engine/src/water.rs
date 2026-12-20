@@ -4,12 +4,13 @@
 //! `src/mkmaze.c`): wading in on purpose or by accident, swimming under the
 //! surface, crawling out, and drowning.
 
-use nethack_content::{MonFlag, Property};
+use nethack_content::{Material, MonFlag, ObjectClass, Property};
 
 use crate::command::EndKind;
 use crate::game::{Act, Game};
 use crate::geom::{Dir, Pos};
 use crate::ids::ObjectId;
+use crate::naming::capitalize;
 use crate::world::Terrain;
 
 impl Game {
@@ -25,6 +26,16 @@ impl Game {
     /// `Breathless`: magical breathing or a form that doesn't breathe.
     pub(crate) fn breathless(&self) -> bool {
         self.hero_has(Property::MagicalBreathing) || self.hero_form_has(MonFlag::Breathless)
+    }
+
+    /// `cant_drown()`: swims, breathes water, or doesn't breathe at all.
+    pub(crate) fn cant_drown(&self) -> bool {
+        self.hero_has(Property::Swimming) || self.amphibious() || self.breathless()
+    }
+
+    /// `mattacku()`: only swimmers can reach a hero under the water.
+    pub(crate) fn hero_out_of_reach_underwater(&self, attacker: crate::ids::MonsterId) -> bool {
+        self.w.hero.in_water && self.mon(attacker).is_some_and(|m| !self.cat.monster(m.kind).has(MonFlag::Swim))
     }
 
     fn water_walking(&self) -> bool {
@@ -225,7 +236,10 @@ impl Game {
                 return false;
             }
         }
-        if self.w.hero.polymorph.as_ref().is_some_and(|f| self.cat.monster(f.kind).id == "IRON_GOLEM") {
+        let form = self.w.hero.polymorph.as_ref().map(|f| self.cat.monster(f.kind).id.clone());
+        if form.as_deref() == Some("GREMLIN") && self.rng().rn2(3) != 0 {
+            self.hero_multiplies();
+        } else if form.as_deref() == Some("IRON_GOLEM") {
             self.msg("You rust!");
             let mut d = self.rng().d(2, 6);
             if self.hero_has(Property::HalfPhdam) {
@@ -305,6 +319,37 @@ impl Game {
         true
     }
 
+    /// `split_mon()` on the hero (`cloneu()`): a gremlin hero in water
+    /// splits off a tame copy that takes half the hit points.
+    fn hero_multiplies(&mut self) {
+        let Some(f) = self.w.hero.polymorph.clone() else { return };
+        let hp = f.hp.min(f.hpmax);
+        if hp <= 1 || self.w.genocided.contains(&f.kind) {
+            return;
+        }
+        let Some(spot) = self.free_spot_near(self.w.hero.pos) else { return };
+        let opts = crate::gen::MakeOpts { peaceful: Some(true), asleep: Some(false), group: false, no_items: true, no_wait: true };
+        let Some(clone) = self.make_monster(f.kind, spot, opts) else { return };
+        let level = self.cat.monster(f.kind).level;
+        let domestic = self.cat.monster(f.kind).has(MonFlag::Domestic);
+        let name = self.w.hero.name.clone();
+        let turn = self.w.turn;
+        let (half_hp, half_max) = (hp / 2, f.hpmax / 2);
+        if let Some(m) = self.mon_mut(clone) {
+            m.name = Some(name);
+            m.tame = Some(if domestic { 10 } else { 5 });
+            m.pet_food_turn = turn + 1000;
+            m.mlevel = level;
+            m.hpmax = half_max.max(1);
+            m.hp = half_hp.max(1);
+        }
+        if let Some(p) = self.w.hero.polymorph.as_mut() {
+            p.hp = hp - half_hp;
+            p.hpmax -= half_max;
+        }
+        self.msg("You multiply!");
+    }
+
     /// `rnd_nextto_goodpos()` with `crawl_destination()`: a random dry
     /// square next to the hero that can be crawled onto.
     fn crawl_spot(&mut self) -> Option<Pos> {
@@ -366,25 +411,145 @@ impl Game {
         true
     }
 
-    /// `lava_effects()`, as before: fire resistance only means burns.
+    /// Burns up in lava: organic things and potions that aren't fireproof.
+    fn burns_in_lava(&mut self, o: ObjectId) -> bool {
+        let Some(x) = self.obj(o).cloned() else { return false };
+        let def = self.cat.object(x.kind).clone();
+        let organic = matches!(
+            def.material,
+            Material::Liquid | Material::Wax | Material::Veggy | Material::Flesh | Material::Paper | Material::Cloth | Material::Leather | Material::Wood
+        );
+        (organic || def.class == ObjectClass::Potion)
+            && !x.erode_proof
+            && def.property != Some(Property::FireRes)
+            && !matches!(def.id.as_str(), "SCR_FIRE" | "SPE_FIREBALL")
+            && !self.obj_resists(o, 0, 0)
+    }
+
+    /// `lava_effects()`: without fire resistance the hero burns to death
+    /// (or is scorched, walking on it); with it, sinks in.
     fn lava_effects(&mut self) -> bool {
-        if self.hero_has(Property::FireRes) {
-            self.msg("You fall into the lava!  This burns!");
-            let d = self.rng().d(6, 6);
-            self.hurt_hero(d, "molten lava");
-        } else {
-            self.msg("You fall into the lava!");
+        if self.w.hero.polymorph.as_ref().is_some_and(|f| matches!(self.cat.monster(f.kind).id.as_str(), "FIRE_ELEMENTAL" | "SALAMANDER")) {
+            return false;
+        }
+        let dmg = self.rng().d(6, 6);
+        let fire_res = self.hero_has(Property::FireRes);
+        let walks = self.water_walking();
+        let (hp, _) = self.w.hero.current_hp();
+        let survive = fire_res || (walks && dmg < hp);
+        let doomed: Vec<ObjectId> = if survive { Vec::new() } else { self.w.hero.inventory.clone().into_iter().filter(|o| self.burns_in_lava(*o)).collect() };
+        if let Some(b) = self.w.hero.equipment.boots {
+            let organic_boots = self.obj(b).is_some_and(|x| !x.erode_proof && matches!(self.cat.object(x.kind).material, Material::Leather | Material::Cloth | Material::Wood));
+            if doomed.contains(&b) || organic_boots {
+                self.msg(format!("{} burst into flame!", capitalize(&self.your_obj(b))));
+                self.w.hero.equipment.unequip(b);
+                self.destroy_object(b);
+            }
+        }
+        if !fire_res {
+            let walks = self.water_walking();
+            if walks {
+                self.msg("The lava here burns you!");
+                if survive {
+                    self.hurt_hero(dmg, "molten lava");
+                    self.destroy_items(None, crate::destroy::Element::Fire, dmg);
+                    return false;
+                }
+            } else {
+                self.msg("You fall into the molten lava!");
+            }
+            for o in doomed {
+                if self.obj(o).is_some() && self.w.hero.inventory.contains(&o) {
+                    self.w.hero.equipment.unequip(o);
+                    self.destroy_object(o);
+                }
+            }
             self.msg("You burn to a crisp...");
             self.hero_dies("burned by molten lava", EndKind::Died);
-        }
-        if self.is_over() {
+            if self.is_over() {
+                return true;
+            }
+            self.w.hero.stuck_in_lava = None;
+            self.teleport_hero_anywhere();
+            self.rescued_from_lava();
             return true;
+        } else if !walks && self.w.hero.stuck_in_lava.is_none() {
+            let escape = self.rng().rn1(4, 4);
+            let depth = self.rng().rn1(4, 12);
+            self.w.hero.stuck_in_lava = Some((escape, depth));
+            self.msg("You sink into the molten lava, but it only burns slightly!");
+            self.monsters_see_resist(crate::entity::monster::seen::FIRE, true);
+            if hp > 1 {
+                self.hurt_hero(1, "molten lava");
+            }
         }
-        if let Some(out) = self.crawl_spot() {
-            self.teleport_hero_fixed(out);
-            return true;
-        }
+        self.destroy_items(None, crate::destroy::Element::Fire, dmg);
         false
+    }
+
+    /// `rescued_from_terrain()` after lava.
+    pub(crate) fn rescued_from_lava(&mut self) {
+        let p = self.w.hero.pos;
+        if self.is_pool_at(p) {
+            self.msg("You find yourself on water.");
+        } else if self.lvl().terrain(p) == Terrain::Lava {
+            self.msg("You find yourself on top of molten lava.");
+        } else {
+            self.back_on_ground(true);
+        }
+    }
+
+    /// `trapmove()` for `TT_LAVA`: struggling toward dry ground. Always
+    /// uses the move.
+    pub(crate) fn struggle_in_lava(&mut self, to: Pos) -> Act {
+        let Some((escape, depth)) = self.w.hero.stuck_in_lava else { return Act::Free };
+        self.msg("You are stuck in the lava.");
+        if self.lvl().terrain(to) != Terrain::Lava {
+            if escape <= 1 {
+                self.w.hero.stuck_in_lava = None;
+                self.msg("You pull yourself to the edge of the lava.");
+            } else {
+                self.w.hero.stuck_in_lava = Some((escape - 1, depth));
+            }
+        }
+        Act::Took
+    }
+
+    /// `sink_into_lava()`, once per hero move while stuck: fire resistance
+    /// or not, it goes deeper until it kills; standing still sinks faster.
+    pub(crate) fn sink_into_lava(&mut self, struggled: bool) {
+        let Some((escape, depth)) = self.w.hero.stuck_in_lava else { return };
+        if self.lvl().terrain(self.w.hero.pos) != Terrain::Lava {
+            self.w.hero.stuck_in_lava = None;
+            return;
+        }
+        if !self.hero_has(Property::FireRes) {
+            let h = &mut self.w.hero;
+            match h.polymorph.as_mut() {
+                Some(f) => f.hp = (f.hp + 2) / 3,
+                None => h.hp = (h.hp + 2) / 3,
+            }
+        }
+        let depth = depth - 1;
+        if depth < 1 {
+            self.msg("You sink below the surface and die.");
+            self.hero_dies("dissolved in molten lava", EndKind::Died);
+            if self.is_over() {
+                return;
+            }
+            self.w.hero.stuck_in_lava = None;
+            if !self.levitating() && !self.flying() {
+                self.teleport_hero_anywhere();
+                self.rescued_from_lava();
+            }
+            return;
+        }
+        let mut escape = escape;
+        if !struggled {
+            self.msg("You sink deeper into the lava.");
+            escape += self.rng().rnd(4);
+        }
+        self.w.hero.stuck_in_lava = Some((escape, depth));
     }
 
     /// Underwater, only the hero's square and the water next to it can be

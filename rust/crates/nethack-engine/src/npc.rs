@@ -13,6 +13,10 @@ use crate::world::RoomKind;
 impl Game {
     /// `#chat`.
     pub(crate) fn chat(&mut self, dir: Dir) -> Act {
+        if self.w.hero.in_water {
+            self.msg("Your speech is unintelligible underwater.");
+            return Act::Free;
+        }
         let p = self.w.hero.pos.step(dir);
         let Some(m) = self.monster_at(p).filter(|m| self.can_see_monster(*m)) else {
             self.msg("I see nobody there.");

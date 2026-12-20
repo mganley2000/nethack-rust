@@ -157,6 +157,9 @@ impl Game {
                 range /= 2;
             }
         }
+        if self.w.hero.in_water {
+            range = 1;
+        }
         range.clamp(1, 20)
     }
 

@@ -292,10 +292,12 @@ impl Game {
                 g.msg(format!("{} fade{}.", capitalize(&name), if o.quantity > 1 { "" } else { "s" }));
             }
             let k = g.kind_of(blank);
+            let left = if o.studied > 0 { g.rng().rn2(o.studied) } else { 0 };
             if let Some(x) = g.obj_mut(id) {
                 x.kind = k;
                 x.desc_known = false;
                 x.spe = 0;
+                x.studied = left;
             }
         };
         match def.class {

@@ -68,6 +68,10 @@ impl Game {
 
     /// `do_play_instrument()`.
     pub(crate) fn play_instrument(&mut self, instr: ObjectId) -> Act {
+        if self.w.hero.in_water {
+            self.msg("You can't play music underwater!");
+            return Act::Free;
+        }
         let kind = self.kind_id(instr);
         if BLOWN.contains(&kind.as_str()) && !self.can_blow() {
             let name = self.xname(instr);

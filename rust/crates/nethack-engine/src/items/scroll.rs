@@ -206,6 +206,16 @@ impl Game {
             "SCR_FIRE" => {
                 let cval = o.buc.sign();
                 let dam = (2 * (self.rng().rn1(3, 3) + 2 * cval) + 1) / 3;
+                if confused && self.w.hero.in_water {
+                    self.msg("A little water around you vaporizes.");
+                    return true;
+                }
+                if self.w.hero.in_water {
+                    self.msg("The water around you vaporizes violently!");
+                    let hero = self.w.hero.pos;
+                    self.explode(hero, crate::event::Blast::Fire, dam, "tower of flame", crate::explode::ExplSource::Scroll, crate::combat::Killer::Hero);
+                    return true;
+                }
                 if confused {
                     let resists = self.hero_has(Property::FireRes);
                     self.monsters_see_resist(crate::entity::monster::seen::FIRE, resists);
@@ -528,17 +538,75 @@ impl Game {
         self.exercise(nethack_content::Attribute::Wis, true);
         let Some(kind) = self.otyp(book) else { return };
         let name = self.cat.object(kind).name.clone().unwrap_or_default();
-        match self.w.hero.spells.iter().position(|s| s.book == kind) {
+        let studied = self.obj(book).map_or(0, |o| o.studied);
+        let known = self.w.hero.spells.iter().position(|s| s.book == kind);
+        // A re-read book lasts one reading longer than a new one: a
+        // polymorphed book arrives partly used.
+        let worn_out = match known {
+            Some(_) => studied > crate::entity::object::MAX_SPELL_STUDY,
+            None => studied >= crate::entity::object::MAX_SPELL_STUDY,
+        };
+        if worn_out {
+            self.msg(if known.is_some() { "This spellbook is too faint to be read any more." } else { "This spellbook is too faint to read even once." });
+            let blank = self.kind_of("SPE_BLANK_PAPER");
+            let left = if studied > 0 { self.rng().rn2(studied) } else { 0 };
+            if let Some(o) = self.obj_mut(book) {
+                o.kind = blank;
+                o.studied = left;
+            }
+            return;
+        }
+        match known {
             Some(i) => {
+                let restored = self.w.hero.spells[i].retention <= 0;
                 self.w.hero.spells[i].retention = KEEN;
-                self.msg(format!("Your knowledge of {name} is keener."));
+                self.msg(format!("Your knowledge of {name} is {}.", if restored { "restored" } else { "keener" }));
+                self.exercise(nethack_content::Attribute::Wis, true);
             }
             None => {
                 self.w.hero.spells.push(KnownSpell { book: kind, retention: KEEN });
                 self.msg(format!("You learn \"{name}\"."));
             }
         }
+        if let Some(o) = self.obj_mut(book) {
+            o.studied += 1;
+        }
         self.learn_type(book);
+    }
+
+    /// `flip_through_book()`: applying a spellbook shows how faded it is.
+    pub(crate) fn flip_through_book(&mut self, book: ObjectId) -> crate::game::Act {
+        if self.w.hero.in_water {
+            self.msg("You don't want to get the pages even more soggy, do you?");
+            return crate::game::Act::Free;
+        }
+        self.msg(format!("You flip through the pages of {}.", self.the_obj(book)));
+        let kind = self.kind_id(book);
+        let halluc = self.hero_has(Property::Halluc);
+        if kind == "SPE_BOOK_OF_THE_DEAD" {
+            if !self.hero_has(Property::Deaf) {
+                self.msg(format!("You hear the pages make an unpleasant {} sound.", if halluc { "chuckling" } else { "rustling" }));
+            } else if !self.blind() {
+                self.msg("You see the pages glow faintly red.");
+            } else {
+                self.msg("You feel the pages tremble.");
+            }
+        } else if self.blind() {
+            self.msg(format!("The pages feel {}.", if halluc { "freshly picked" } else { "rough and dry" }));
+        } else if kind == "SPE_BLANK_PAPER" {
+            self.msg(format!("This spellbook {}.", if halluc { "doesn't have much of a plot" } else { "has nothing written in it" }));
+            self.learn_type(book);
+        } else if halluc {
+            self.msg("You enjoy the animated initials.");
+        } else if kind == "SPE_NOVEL" {
+            self.msg("This looks like it might be interesting to read.");
+        } else {
+            const FADENESS: [&str; 4] = ["fresh", "slightly faded", "very faded", "extremely faded"];
+            let studied = self.obj(book).map_or(0, |o| o.studied).clamp(0, crate::entity::object::MAX_SPELL_STUDY) as usize;
+            let magic = if self.otyp(book).is_some_and(|k| self.cat.object(k).magic) { " magical" } else { "" };
+            self.msg(format!("The{magic} ink in this spellbook is {}.", FADENESS[studied]));
+        }
+        crate::game::Act::Took
     }
 
     /// `cursed_book()`: what a failed study does.

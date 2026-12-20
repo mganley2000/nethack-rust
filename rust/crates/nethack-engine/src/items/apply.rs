@@ -27,7 +27,7 @@ impl Game {
     pub(crate) fn apply(&mut self, item: Option<ObjectId>, aim: Option<Aim>, target: Option<ObjectId>) -> Act {
         let Some(id) = item else {
             return self.ask_item("What do you want to use or apply?", "use or apply", |g, id| {
-                g.object_is_class(id, ObjectClass::Tool) || DIGGERS.contains(&g.kind_id(id).as_str()) || g.is_kind(id, "POT_OIL")
+                g.object_is_class(id, ObjectClass::Tool) || g.object_is_class(id, ObjectClass::Spbook) || DIGGERS.contains(&g.kind_id(id).as_str()) || g.is_kind(id, "POT_OIL")
             });
         };
         if !self.carried(id) {
@@ -44,6 +44,10 @@ impl Game {
             "BELL" | "BELL_OF_OPENING" => self.use_bell(id),
             "CANDELABRUM_OF_INVOCATION" => self.use_candelabrum(id),
             "UNICORN_HORN" => self.unicorn_horn(id),
+            "TIN_WHISTLE" | "MAGIC_WHISTLE" if self.w.hero.in_water => {
+                self.msg(format!("You blow bubbles through {}.", self.your_obj(id)));
+                Act::Took
+            }
             "TIN_WHISTLE" => {
                 self.msg("You produce a high whistling sound.");
                 self.wake_nearby(10);
@@ -67,10 +71,17 @@ impl Game {
             "FIGURINE" => self.set_figurine(id),
             "TINNING_KIT" => self.use_tinning_kit(id, target),
             "BLINDFOLD" | "TOWEL" | "LENSES" => self.put_on(Some(id)),
+            "MIRROR" if self.w.hero.in_water => {
+                if !self.blind() {
+                    self.msg(if self.hero_has(Property::Halluc) { "You give the fish a chance to fix their makeup." } else { "You reflect the murky water." });
+                }
+                Act::Took
+            }
             "MIRROR" => {
                 self.msg(if self.blind() { "You can't see your face." } else { "You look as ugly as ever." });
                 Act::Took
             }
+            _ if self.object_is_class(id, ObjectClass::Spbook) => self.flip_through_book(id),
             _ => {
                 self.msg("Sorry, I don't know how to use that.");
                 Act::Free
@@ -185,6 +196,10 @@ impl Game {
             }
             self.w.hero.equipment.weapon = Some(tool);
             self.msg(format!("You are now wielding {}.", self.the_obj(tool)));
+        }
+        if self.w.hero.in_water {
+            self.msg("Turbulence torpedoes your digging attempts.");
+            return Act::Took;
         }
         let hero = self.w.hero.pos;
         let (target, down) = match aim {

@@ -213,6 +213,14 @@ impl Game {
             return Act::Took;
         }
         let kind = self.kind_id(id);
+        if self.w.hero.in_water {
+            if self.is_candle(id) {
+                self.msg("Sorry, fire and water don't mix.");
+            } else {
+                self.msg("This is not a diving lamp.");
+            }
+            return Act::Free;
+        }
         if (!self.is_candle(id) && kind != "MAGIC_LAMP" && o.fuel <= 0) || (kind == "MAGIC_LAMP" && o.spe == 0) {
             if kind == "BRASS_LANTERN" {
                 self.msg("Your lantern is out of power.");
@@ -247,6 +255,10 @@ impl Game {
             }
             self.update_vision();
             return Act::Took;
+        }
+        if self.w.hero.in_water {
+            self.msg("There is not enough oxygen to sustain a fire.");
+            return Act::Free;
         }
         let whose = if o.unpaid { "the " } else { "your " };
         self.msg(format!("You light {whose}potion.{}", if self.blind() { "" } else { "  It gives off a dim light." }));

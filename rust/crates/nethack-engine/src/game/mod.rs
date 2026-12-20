@@ -328,6 +328,7 @@ impl Game {
         self.confirmed = confirmed;
         self.interrupted = false;
         let start = (self.here(), self.w.hero.pos);
+        let was_stuck = self.w.hero.stuck_in_lava.is_some();
         let act = self.perform(cmd.clone());
         if self.hold_for_effect(&cmd, act == Act::Took) {
             self.confirmed.clear();
@@ -337,7 +338,10 @@ impl Game {
         match act {
             Act::Free => {}
             Act::Took => {
-                if start == (self.here(), self.w.hero.pos) && !self.is_over() {
+                let struggled = was_stuck && matches!(cmd, Command::Move(_) | Command::MoveOnly(_) | Command::Fight(_));
+                if self.w.hero.stuck_in_lava.is_some() {
+                    self.sink_into_lava(struggled);
+                } else if start == (self.here(), self.w.hero.pos) && !struggled && !self.is_over() {
                     self.pool_effects(false, None);
                 }
                 self.end_hero_action();
