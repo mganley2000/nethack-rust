@@ -2,7 +2,7 @@
 
 Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
 
-The workspace is green at 351 tests (335 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
+The workspace is green at 366 tests (350 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
 
 ## Fixed
 
@@ -33,6 +33,11 @@ The workspace is green at 351 tests (335 in the engine); `tests/playtest_fixes.r
 | Traps | Hole is "There's a gaping hole under you!"; trap doors keep "A trap door opens up under you!" (no extra "You fall through a hole!"). | |
 | Wands | Wand/spell of opening or locking on a chest/box uses `boxlock()` ("Klick!" / "Klunk!"). | |
 | Bones | `no_bones_level()` matches vanilla 5.0: untagged specials (Castle) skip; tagged specials (Oracle `O`, Mine Town `T`, Valley `V`) are eligible unless the level is a multiway branch with `dlevel > 1`, the dungeon bottom, or the invocation. | |
+| Levelport | Teleport control (and not stunned) asks `To what level do you want to teleport?`. Names (`oracle`, `castle`, `valley`, `delphi`) and numbers work; a number past the bottom of Doom from Doom uses `find_hell()` (Valley). Confused control can still `Oops...` into a random hop. | |
+| Teleport | Same-level `scrolltele()` / `tele()`: teleport control or a blessed scroll, and not stunned, asks `Where do you want to be teleported?` then a square. After the hop, `You materialize in a different location!` (or `the same`). Uncursed unconfused still stays on this level; cursed/confused still `level_tele()`. | |
+| Polymorph | `breakarm()` uses `bigmonst` (`msize >= MZ_LARGE`), so stone golem and ogre clasp-drop the cloak like python and hill giant. `sliparm` is unchanged. | |
+| Shops | Walk-out robbery is silent after the stole line (`rob_shop` → `hot_pursuit`); `%s gets angry!` is `make_angry_shk`. `p` when the keeper is visible but not adjacent: `%s is not near enough to receive your payment.` | |
+| Wands | Hostile wand of polymorph is silent when `newcham` picks the same species (`The grid bug turns into a grid bug!` no longer prints). | |
 
 ## Not bugs (vanilla does the same)
 
@@ -44,12 +49,14 @@ The workspace is green at 351 tests (335 in the engine); `tests/playtest_fixes.r
 - A lit doorway seen down a corridor with nothing mapped around it — vanilla's line-of-sight allows this.
 - `#dip` offers bare hands only when they are slippery (to wash them), not always.
 - Starvation kills at full HP — vanilla `eat.c` calls `done(STARVING)` once nutrition is below `-(100+10*Con)` with no `losehp`.
+- Starting kits never spawn a cursed teleport scroll — `ini_inv` uncurses; vanilla does the same.
 
 ## Still open
 
-- Lanes still not reached in play: Sokoban, Quest, Medusa, Castle/drawbridge, Gehennom/endgame, bones *load* in a later game (create on ordinary levels worked; tagged specials were skipped until this pass).
-- Reached in round 3 and now fixed above: Oracle chat, shop theft wording, polymorph, hole/chest messages, bones eligibility on tagged specials.
-- Not implemented, and the realistic skip to Castle/Valley: teleport control does not yet ask `To what level do you want to teleport?` (`level_tele()`).
+- Lanes still not reached in play: Sokoban, Quest portal/home, Medusa, Castle/drawbridge, Gehennom/endgame.
+- Round 4 reached Oracle (Wizard 76 walked there), Mine Town, and bones load (`getbones` 1-in-3). Same-level teleport control, large-humanoid `breakarm`, shop robbery/`p`, and same-species wand poly are fixed above.
+- Round 4 odd, not in this pass: a potion diluted twice to water can inventory as `an uncursed potion` (appearance lost).
+- Starting kits never include a cursed teleport scroll, so a controlled *levelport* skip still needs a curse from play (fountain luck, and so on). Same-level control with the seed-76 uncursed scroll now asks for a square.
 
 ## Replays
 

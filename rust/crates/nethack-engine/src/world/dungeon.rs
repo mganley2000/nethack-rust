@@ -263,6 +263,34 @@ impl Dungeon {
         self.dungeons.iter().position(|d| d.name == name).map(|i| i as u8)
     }
 
+    /// Valley of the Dead (`find_hell()`).
+    pub fn find_hell(&self) -> Option<LevelKey> {
+        Some(LevelKey::new(self.dungeon_named("Gehennom")?, 1))
+    }
+
+    /// `get_level()`: the dungeon/level whose logical depth is `levnum`,
+    /// walking up to a parent dungeon if `levnum` is shallower than this one.
+    /// Past this dungeon's bottom stays on its last level (the caller may
+    /// send a hop out of Doom into Gehennom before calling this).
+    pub fn get_level(&self, from: LevelKey, levnum: i32) -> Option<LevelKey> {
+        let mut dgn = from.dungeon;
+        let info = self.info(dgn)?;
+        if levnum <= 0 {
+            return Some(from);
+        }
+        if levnum > info.depth_start + info.levels as i32 - 1 {
+            return Some(LevelKey::new(dgn, info.levels));
+        }
+        while levnum < self.info(dgn)?.depth_start {
+            let parent = self.branches.iter().find(|b| b.to.dungeon == dgn)?;
+            dgn = parent.from.dungeon;
+        }
+        let start = self.info(dgn)?.depth_start;
+        let n = self.info(dgn)?.levels as i32;
+        let level = (levnum - start + 1).clamp(1, n);
+        Some(LevelKey::new(dgn, level as u8))
+    }
+
     pub fn branch_from(&self, k: LevelKey) -> Option<&Branch> {
         self.branches.iter().find(|b| b.from == k)
     }

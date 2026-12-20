@@ -375,11 +375,14 @@ impl Game {
                     return seen;
                 }
                 if let Some(kind) = self.random_monster_kind(false) {
-                    let old = if seen { self.y_monnam(id) } else { name.clone() };
-                    self.change_species(id, kind);
-                    if seen {
-                        let new_name = crate::naming::an(&self.cat.monster(kind).name);
-                        self.msg(format!("{} turns into {new_name}!", capitalize(&old)));
+                    // `newcham()` is silent when the species does not change.
+                    if kind != m.kind {
+                        let old = if seen { self.y_monnam(id) } else { name.clone() };
+                        self.change_species(id, kind);
+                        if seen {
+                            let new_name = crate::naming::an(&self.cat.monster(kind).name);
+                            self.msg(format!("{} turns into {new_name}!", capitalize(&old)));
+                        }
                     }
                 }
             }

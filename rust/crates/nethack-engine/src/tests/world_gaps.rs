@@ -480,7 +480,7 @@ fn polymorphing_shop_goods_angers_the_shopkeeper() {
     assert!(g.lvl().objects_at(spot).iter().all(|o| g.sale_price(*o).is_some()));
     g.polymorph_pile(spot);
     assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().angry, "{:?}", g.message_log());
-    assert!(log_has(&g, "gets angry!"));
+    assert!(!log_has(&g, "gets angry!"), "vanilla hot_pursuit is silent: {:?}", g.message_log());
 }
 
 #[test]

@@ -118,7 +118,7 @@ impl Game {
         if Self::sliparm(def) {
             return false;
         }
-        def.size >= Size::Huge
+        def.size >= Size::Large
             || (def.size > Size::Small && !def.has(MonFlag::Humanoid))
             || def.id == "MARILITH"
             || def.id == "WINGED_GARGOYLE"

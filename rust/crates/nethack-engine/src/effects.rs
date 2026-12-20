@@ -10,7 +10,7 @@ use crate::game::Game;
 use crate::gen::MakeOpts;
 use crate::geom::Pos;
 use crate::ids::{MonsterId, ObjectId};
-use crate::world::{DoorState, LevelKey, Terrain};
+use crate::world::{DoorState, LevelKey, Terrain, TrapKind};
 
 impl Game {
     /// `makeknown()`: the hero now knows this object's type.
@@ -83,8 +83,15 @@ impl Game {
         self.lvl().flags.no_teleport || self.lvl().flags.stasis_until >= self.w.turn
     }
 
-    /// Teleport within the level (`tele()`). False if the level forbids it.
+    /// Teleport within the level (`tele()` / `scrolltele()`). False if the
+    /// level forbids it. With teleport control, a blessed scroll, or wizard
+    /// mode, and not stunned, this asks for a square.
     pub(crate) fn teleport_hero(&mut self) -> bool {
+        self.scrolltele(false)
+    }
+
+    /// `scrolltele()`: same-level teleport, optionally from a scroll.
+    pub(crate) fn scrolltele(&mut self, blessed_scroll: bool) -> bool {
         if self.teleport_blocked() {
             self.msg("A mysterious force prevents you from teleporting!");
             return false;
@@ -94,15 +101,74 @@ impl Game {
             self.msg("You feel disoriented for a moment.");
             return false;
         }
+        let controlled = (self.hero_has(Property::TeleportControl) || blessed_scroll || self.w.flags.wizard_mode) && !self.stunned();
+        if controlled {
+            if self.w.helpless > 0 {
+                self.msg("Being unconscious, you cannot control your teleport.");
+            } else {
+                self.ask(
+                    crate::command::Prompt {
+                        text: "Where do you want to be teleported?".into(),
+                        kind: crate::command::PromptKind::Position { start: self.w.hero.pos },
+                    },
+                    crate::asks::PendingEffect::TeleportHere,
+                );
+                return true;
+            }
+        }
+        self.random_same_level_teleport();
+        true
+    }
+
+    /// Answer to `Where do you want to be teleported?`. Cancel stays put.
+    pub(crate) fn answer_teleport_here(&mut self, dest: Option<Pos>) {
+        let Some(p) = dest else { return };
+        if self.teleok_hero(p) {
+            self.land_same_level_teleport(p);
+        } else {
+            self.msg("Sorry...");
+            self.random_same_level_teleport();
+        }
+    }
+
+    /// `teleok()` for the hero: walkable, no blocking trap, no other monster.
+    fn teleok_hero(&self, p: Pos) -> bool {
+        if !p.is_ok() {
+            return false;
+        }
+        if let Some(trap) = self.lvl().trap_at(p) {
+            let pit_or_hole = matches!(trap.kind, TrapKind::Pit | TrapKind::SpikedPit | TrapKind::Hole | TrapKind::TrapDoor);
+            let trap_ok = trap.kind == TrapKind::VibratingSquare || (pit_or_hole && (self.levitating() || self.flying()));
+            if !trap_ok {
+                return false;
+            }
+        }
+        if !self.lvl().terrain(p).is_walkable() {
+            return false;
+        }
+        if p != self.w.hero.pos && self.monster_at(p).is_some() {
+            return false;
+        }
+        self.lvl().tele_jump_ok(self.w.hero.pos, p)
+    }
+
+    fn random_same_level_teleport(&mut self) {
         let from = self.w.hero.pos;
         let to = self.teleport_spot(from, |l, p| l.is_empty_floor(p) && l.trap_at(p).is_none()).unwrap_or(from);
+        self.land_same_level_teleport(to);
+    }
+
+    /// `teleds(..., TELEDS_TELEPORT)`: arrive and, when verbose, say so.
+    fn land_same_level_teleport(&mut self, to: Pos) {
+        let from = self.w.hero.pos;
         self.w.hero.pos = to;
         self.ball_follows();
         self.w.hero.trapped = None;
         self.event(GameEvent::HeroMoved { from, to });
         self.hero_crossed(from, to);
         self.update_vision();
-        true
+        let place = if from == to { "the same" } else { "a different" };
+        self.msg(format!("You materialize in {place} location!"));
     }
 
     /// `safe_teleds()`: somewhere else on this level, even where teleporting
@@ -131,12 +197,28 @@ impl Game {
         self.update_vision();
     }
 
-    /// `level_tele()` without control: a random level near this one.
+    /// `level_tele()`. With teleport control (and not stunned) this asks
+    /// `To what level do you want to teleport?`; otherwise it hops nearby.
     pub(crate) fn level_teleport_hero(&mut self) {
-        if self.teleport_blocked() || self.hero_has_amulet() || self.in_endgame() || self.lvl().flags.sokoban {
+        if self.hero_has_amulet() || self.in_endgame() || self.lvl().flags.sokoban {
             self.msg("You feel very disoriented for a moment.");
             return;
         }
+        if self.hero_has(Property::TeleportControl) && !self.stunned() {
+            self.ask(
+                crate::command::Prompt {
+                    text: "To what level do you want to teleport?".into(),
+                    kind: crate::command::PromptKind::Text,
+                },
+                crate::asks::PendingEffect::LevelTeleport { tries: 0 },
+            );
+            return;
+        }
+        self.random_level_teleport();
+    }
+
+    /// Uncontrolled hop: a random nearby level of this dungeon.
+    fn random_level_teleport(&mut self) {
         let here = self.here();
         let levels = self.w.dungeon.info(here.dungeon).map_or(1, |d| d.levels as i32);
         let top = (here.level as i32 - 3).max(1);
@@ -146,10 +228,147 @@ impl Game {
             self.msg("You shudder for a moment.");
             return;
         };
-        self.change_level(LevelKey::new(here.dungeon, dest as u8), Arrival::Random);
+        self.arrive_level_teleport(LevelKey::new(here.dungeon, dest as u8));
+    }
+
+    fn arrive_level_teleport(&mut self, dest: LevelKey) {
+        if dest == self.here() {
+            self.msg("You shudder for a moment.");
+            return;
+        }
+        self.change_level(dest, Arrival::Random);
         // `schedule_goto` post_msg when verbose (the default):
         // "You materialize on a different level!"
         self.msg("You materialize on a different level!");
+    }
+
+    /// Answer to the teleport-control destination prompt (`level_tele()`).
+    pub(crate) fn answer_level_teleport(&mut self, raw: &str, tries: u8) {
+        let t = raw.trim();
+        if t == "*" {
+            self.random_level_teleport();
+            return;
+        }
+        if self.confused() {
+            let luck = self.luck();
+            if self.rng().rnl(5, luck) != 0 {
+                self.msg("Oops...");
+                self.random_level_teleport();
+                return;
+            }
+        }
+        if t.is_empty() {
+            self.retry_level_teleport(tries);
+            return;
+        }
+        if let Some(dest) = self.level_teleport_named(t) {
+            self.arrive_level_teleport(dest);
+            return;
+        }
+        let parsed = t.parse::<i32>().ok().or_else(|| {
+            let mut rest = t;
+            if rest.starts_with('+') {
+                rest = &rest[1..];
+            }
+            rest.parse::<i32>().ok()
+        });
+        let Some(mut newlev) = parsed else {
+            self.retry_level_teleport(tries);
+            return;
+        };
+        if newlev == 0 {
+            self.retry_level_teleport(tries);
+            return;
+        }
+        if newlev < 0 {
+            self.msg("You shudder for a moment.");
+            return;
+        }
+        let here = self.here();
+        if self.w.dungeon.info(here.dungeon).is_some_and(|d| d.name == "The Quest") {
+            if let Some(info) = self.w.dungeon.info(here.dungeon) {
+                newlev += info.depth_start - 1;
+            }
+        }
+        if self.w.dungeon.info(here.dungeon).is_some_and(|d| d.hellish) && !self.w.flags.invoked {
+            if let Some(info) = self.w.dungeon.info(here.dungeon) {
+                let deepest = info.depth_start + info.levels as i32 - 1;
+                if newlev >= deepest {
+                    newlev = deepest - 1;
+                    self.msg("Sorry...");
+                }
+            }
+        }
+        let dest = if self.w.dungeon.info(here.dungeon).is_some_and(|d| d.name == "The Dungeons of Doom") {
+            let info = self.w.dungeon.info(here.dungeon).expect("doom");
+            if newlev >= info.depth_start + info.levels as i32 {
+                self.w.dungeon.find_hell()
+            } else {
+                self.w.dungeon.get_level(here, newlev)
+            }
+        } else {
+            self.w.dungeon.get_level(here, newlev)
+        };
+        match dest {
+            Some(k) if k != here => self.arrive_level_teleport(k),
+            Some(_) => self.msg("You can't get there from here."),
+            None => self.msg("You shudder for a moment."),
+        }
+    }
+
+    fn retry_level_teleport(&mut self, tries: u8) {
+        if tries + 1 >= 10 {
+            self.random_level_teleport();
+            return;
+        }
+        self.ask(
+            crate::command::Prompt {
+                text: "To what level do you want to teleport? [type a number or name]".into(),
+                kind: crate::command::PromptKind::Text,
+            },
+            crate::asks::PendingEffect::LevelTeleport { tries: tries + 1 },
+        );
+    }
+
+    /// `lev_by_name()`: oracle, castle, valley, delphi, gehennom/hell, …
+    /// Names of specials that exist in this game are accepted even if the
+    /// hero has not visited them yet, so a controlled hop can target them.
+    fn level_teleport_named(&self, nam: &str) -> Option<LevelKey> {
+        let mut nam = nam.trim();
+        if nam.len() >= 4 && nam[..4].eq_ignore_ascii_case("the ") {
+            nam = nam[4..].trim_start();
+        }
+        let lower = nam.to_ascii_lowercase();
+        let nam = lower.strip_suffix(" level").unwrap_or(&lower);
+        let nam = match nam {
+            "delphi" => "oracle",
+            "gehennom" | "hell" => "valley",
+            "minetown" | "mine town" | "town" => "minetn",
+            other => other,
+        };
+        let here = self.here();
+        let key = self.w.dungeon.find_special(nam).or_else(|| {
+            let d = self.w.dungeon.dungeon_named(&format!("The {nam}"))
+                .or_else(|| self.w.dungeon.dungeon_named(nam))?;
+            Some(LevelKey::new(d, self.w.dungeon.info(d)?.entry.max(1)))
+        })?;
+        if self.level_teleport_in_branch(here, key) {
+            Some(key)
+        } else {
+            None
+        }
+    }
+
+    /// Main dungeon and Gehennom can reach each other; other branches stay put.
+    fn level_teleport_in_branch(&self, from: LevelKey, to: LevelKey) -> bool {
+        if from.dungeon == to.dungeon {
+            return true;
+        }
+        let name = |d| self.w.dungeon.info(d).map(|i| i.name.as_str());
+        matches!(
+            (name(from.dungeon), name(to.dungeon)),
+            (Some("The Dungeons of Doom"), Some("Gehennom")) | (Some("Gehennom"), Some("The Dungeons of Doom"))
+        )
     }
 
     /// `litroom()`: light (or darken) the hero's room, or a patch around

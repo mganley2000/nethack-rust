@@ -30,6 +30,8 @@ fn answer(prompt: &crate::command::Prompt, rng: &mut Rng) -> Command {
         PromptKind::Text => {
             let samples = if prompt.text.starts_with("Which ring-finger") {
                 ["l", "r", "l"]
+            } else if prompt.text.starts_with("To what level") {
+                ["1", "2", "*"]
             } else {
                 ["newt", "blessed +2 long sword", "Elbereth"]
             };

@@ -10,11 +10,17 @@ use crate::entity::Buc;
 use crate::game::NewGame;
 use crate::gen::MakeOpts;
 use crate::geom::{Aim, Dir};
-use crate::ids::HANDS;
-use crate::world::{Terrain, TrapKind};
+use crate::ids::{MonsterId, HANDS};
+use crate::world::{Room, RoomKind, ShopKind, Terrain, TrapKind};
 
 fn start(seed: u64, role: &str, race: &str) -> (Game, TurnOutcome) {
     let cfg = NewGame { seed, role: Some(role.into()), race: Some(race.into()), data_dir: None, pet: false, ..Default::default() };
+    Game::new(cfg, Arc::new(Catalog::builtin())).expect("new game")
+}
+
+/// Same setup as `nethack-headless` play: pet on, `dat/` if present.
+fn start_play(seed: u64, role: &str, race: &str) -> (Game, TurnOutcome) {
+    let cfg = NewGame { seed, role: Some(role.into()), race: Some(race.into()), data_dir: crate::game::default_data_dir(), pet: true, ..Default::default() };
     Game::new(cfg, Arc::new(Catalog::builtin())).expect("new game")
 }
 
@@ -810,4 +816,282 @@ fn starvation_kills_without_draining_hp() {
     }
     assert!(over, "should die of starvation");
     assert_eq!(g.w.hero.hp, hp, "vanilla starvation does not drain HP");
+}
+
+fn vanilla_with_control(seed: u64) -> Option<Game> {
+    let dat = crate::game::default_data_dir()?;
+    let cfg = NewGame { seed, role: Some("Valkyrie".into()), race: Some("human".into()), data_dir: Some(dat), pet: false, ..Default::default() };
+    let (mut g, _) = Game::new(cfg, Arc::new(Catalog::builtin())).expect("new game");
+    g.w.hero.props.intrinsic.insert(nethack_content::Property::TeleportControl);
+    Some(g)
+}
+
+fn read_cursed_teleport(g: &mut Game) -> crate::game::TurnOutcome {
+    let s = give(g, "SCR_TELEPORTATION", 0);
+    g.obj_mut(s).unwrap().buc = Buc::Cursed;
+    submit(g, Command::Read { item: Some(s), target: None, text: None })
+}
+
+#[test]
+fn teleport_control_asks_for_a_level() {
+    let Some(mut g) = vanilla_with_control(1) else { return };
+    let out = read_cursed_teleport(&mut g);
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("To what level do you want to teleport?")), "{:?}", out.state);
+}
+
+#[test]
+fn teleport_control_valley_by_name() {
+    let Some(mut g) = vanilla_with_control(1) else { return };
+    let hp = g.w.hero.hp;
+    let out = read_cursed_teleport(&mut g);
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("To what level")), "{:?}", out.state);
+    let out = choose(&mut g, Choice::Text("valley".into())).unwrap();
+    let dest = g.here();
+    assert_eq!(g.w.dungeon.info(dest.dungeon).map(|d| d.name.as_str()), Some("Gehennom"));
+    assert_eq!(dest.level, 1);
+    assert_eq!(g.w.dungeon.special(dest), Some("valley"));
+    assert!(said(&out, "You materialize on a different level!"), "{:?}", messages(&out));
+    assert_eq!(g.w.hero.hp, hp, "controlled levelport is not a fall");
+}
+
+#[test]
+fn teleport_control_castle_by_name() {
+    let Some(mut g) = vanilla_with_control(1) else { return };
+    let out = read_cursed_teleport(&mut g);
+    assert!(matches!(&out.state, TurnState::NeedChoice(_)), "{:?}", out.state);
+    choose(&mut g, Choice::Text("castle".into())).unwrap();
+    let castle = g.w.dungeon.find_special("castle").expect("castle");
+    assert_eq!(g.here(), castle);
+}
+
+#[test]
+fn teleport_control_past_doom_reaches_hell() {
+    let Some(mut g) = vanilla_with_control(1) else { return };
+    let info = g.w.dungeon.info(g.here().dungeon).unwrap().clone();
+    let past = info.depth_start + info.levels as i32;
+    let out = read_cursed_teleport(&mut g);
+    assert!(matches!(&out.state, TurnState::NeedChoice(_)), "{:?}", out.state);
+    choose(&mut g, Choice::Text(past.to_string())).unwrap();
+    assert_eq!(g.w.dungeon.info(g.here().dungeon).map(|d| d.name.as_str()), Some("Gehennom"));
+    assert_eq!(g.here().level, 1);
+}
+
+#[test]
+fn teleport_control_cancel_stays_put() {
+    let Some(mut g) = vanilla_with_control(1) else { return };
+    let from = g.here();
+    let out = read_cursed_teleport(&mut g);
+    assert!(matches!(&out.state, TurnState::NeedChoice(_)), "{:?}", out.state);
+    submit(&mut g, Command::Cancel);
+    assert_eq!(g.here(), from);
+}
+
+fn wear_teleport_control(g: &mut Game) {
+    let ring = g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, "RIN_TELEPORT_CONTROL")).expect("teleport control ring");
+    submit(g, Command::PutOn(Some(ring)));
+    choose(g, Choice::Text("r".into())).unwrap();
+}
+
+fn read_uncursed_teleport(g: &mut Game) -> crate::game::TurnOutcome {
+    let s = g.w.hero.inventory.iter().copied().find(|o| g.is_kind(*o, "SCR_TELEPORTATION")).unwrap_or_else(|| {
+        let s = give(g, "SCR_TELEPORTATION", 0);
+        g.obj_mut(s).unwrap().buc = Buc::Uncursed;
+        s
+    });
+    submit(g, Command::Read { item: Some(s), target: None, text: None })
+}
+
+fn empty_landing(g: &Game) -> crate::geom::Pos {
+    crate::geom::Pos::all()
+        .find(|p| *p != g.w.hero.pos && g.lvl().is_empty_floor(*p) && g.lvl().trap_at(*p).is_none())
+        .expect("an empty landing square")
+}
+
+#[test]
+fn teleport_control_asks_where_on_the_same_level() {
+    // Wizard seed 76 starts with teleport control and an uncursed teleport scroll.
+    let (mut g, _) = start_play(76, "Wizard", "human");
+    wear_teleport_control(&mut g);
+    let from = g.w.hero.pos;
+    let out = read_uncursed_teleport(&mut g);
+    assert!(
+        matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("Where do you want to be teleported?") && matches!(p.kind, PromptKind::Position { .. })),
+        "{:?}",
+        out.state
+    );
+    assert_eq!(g.w.hero.pos, from, "the hop waits for a square");
+    let dest = empty_landing(&g);
+    let out = choose(&mut g, Choice::Pos(dest)).unwrap();
+    assert_eq!(g.w.hero.pos, dest);
+    assert_eq!(g.here().level, 1);
+    assert!(said(&out, "You materialize in a different location!"), "{:?}", messages(&out));
+}
+
+#[test]
+fn blessed_teleport_scroll_asks_where_without_control() {
+    let mut g = arena("Wizard", &["-----------", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    let s = give(&mut g, "SCR_TELEPORTATION", 0);
+    g.obj_mut(s).unwrap().buc = Buc::Blessed;
+    let out = submit(&mut g, Command::Read { item: Some(s), target: None, text: None });
+    assert!(
+        matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("Where do you want to be teleported?")),
+        "{:?}",
+        out.state
+    );
+}
+
+#[test]
+fn same_level_teleport_cancel_stays_put() {
+    let mut g = arena("Wizard", &["-----------", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    g.w.hero.props.intrinsic.insert(nethack_content::Property::TeleportControl);
+    let from = g.w.hero.pos;
+    let s = give(&mut g, "SCR_TELEPORTATION", 0);
+    let out = submit(&mut g, Command::Read { item: Some(s), target: None, text: None });
+    assert!(matches!(&out.state, TurnState::NeedChoice(_)), "{:?}", out.state);
+    submit(&mut g, Command::Cancel);
+    assert_eq!(g.w.hero.pos, from);
+}
+
+#[test]
+fn same_level_teleport_bad_square_says_sorry() {
+    let mut g = arena("Wizard", &["-----------", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    g.w.hero.props.intrinsic.insert(nethack_content::Property::TeleportControl);
+    let s = give(&mut g, "SCR_TELEPORTATION", 0);
+    submit(&mut g, Command::Read { item: Some(s), target: None, text: None });
+    let wall = crate::geom::Pos::all().find(|p| g.lvl().terrain(*p).is_wall()).expect("a wall");
+    let out = choose(&mut g, Choice::Pos(wall)).unwrap();
+    assert!(said(&out, "Sorry..."), "{:?}", messages(&out));
+    assert!(said(&out, "You materialize in "), "{:?}", messages(&out));
+}
+
+#[test]
+fn uncursed_teleport_without_control_stays_on_the_level() {
+    let mut g = arena("Wizard", &["-----------", "|.........|", "|...@.....|", "|.........|", "-----------"]);
+    let from = g.here();
+    let s = give(&mut g, "SCR_TELEPORTATION", 0);
+    let out = submit(&mut g, Command::Read { item: Some(s), target: None, text: None });
+    assert!(!matches!(out.state, TurnState::NeedChoice(_)), "{:?}", out.state);
+    assert_eq!(g.here(), from);
+    assert!(said(&out, "You materialize in "), "{:?}", messages(&out));
+}
+
+fn cloak_poly(form: &str) -> Game {
+    let (mut g, _) = start_play(8, "Wizard", "human");
+    let cloak = g.w.hero.equipment.cloak.expect("Wizard starts with a cloak");
+    let potion = g
+        .w
+        .hero
+        .inventory
+        .iter()
+        .copied()
+        .find(|o| g.is_kind(*o, "POT_POLYMORPH") && g.obj(*o).is_some_and(|x| x.buc == Buc::Blessed))
+        .expect("seed 8 blessed polymorph");
+    let out = submit(&mut g, Command::Quaff(Some(potion)));
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text.starts_with("Become what kind of monster?")), "{:?}", out.state);
+    let out = choose(&mut g, Choice::Text(form.into())).unwrap();
+    assert!(said(&out, "The clasp on your cloak breaks open!"), "{:?}", messages(&out));
+    assert_ne!(g.w.hero.equipment.cloak, Some(cloak));
+    assert!(g.obj(cloak).is_some(), "the cloak is dropped, not destroyed");
+    g
+}
+
+#[test]
+fn stone_golem_poly_drops_the_cloak() {
+    let g = cloak_poly("stone golem");
+    assert_eq!(g.cat.monster(g.hero().polymorph.as_ref().unwrap().kind).id, "STONE_GOLEM");
+}
+
+#[test]
+fn ogre_poly_drops_the_cloak() {
+    let g = cloak_poly("ogre");
+    assert_eq!(g.cat.monster(g.hero().polymorph.as_ref().unwrap().kind).id, "OGRE");
+}
+
+const SHOP_MAP: &[&str] = &["-------", "|.....|", "|.....|", "|.....|", "---+---", "   .   ", "   @   "];
+
+fn shop_arena() -> (Game, MonsterId) {
+    let mut g = arena("Valkyrie", SHOP_MAP);
+    g.lvl_mut().flags.no_monster_generation = true;
+    let (a, b) = (at(1, 1), at(5, 3));
+    let idx = g.lvl().rooms.len();
+    g.lvl_mut().rooms.push(Room { lx: a.x, ly: a.y, hx: b.x, hy: b.y, lit: true, kind: RoomKind::Ordinary, doors: vec![at(3, 4)], ..Default::default() });
+    for y in a.y..=b.y {
+        for x in a.x..=b.x {
+            g.lvl_mut().cells.get_mut(crate::geom::Pos::new(x, y)).unwrap().room = Some(idx as u8);
+        }
+    }
+    g.lvl_mut().set_terrain(at(3, 4), Terrain::Door(crate::world::DoorState::NoDoor));
+    assert!(g.make_shop(idx, ShopKind::General));
+    for o in g.lvl().objects.iter().flat_map(|(_, v)| v.clone()).collect::<Vec<_>>() {
+        g.destroy_object(o);
+    }
+    let keeper = g.lvl().rooms[idx].keeper.unwrap();
+    g.update_vision();
+    (g, keeper)
+}
+
+fn rob_the_shop(g: &mut Game) {
+    let inside = at(1, 1);
+    let d = g.make_object(g.kind_of("DAGGER"), false);
+    g.place_here(d, inside);
+    g.w.hero.pos = inside;
+    submit(g, Command::PickUp(Some(vec![d])));
+    g.w.hero.hp = 80;
+    g.w.hero.hpmax = 80;
+    g.hero_crossed(inside, at(3, 6));
+    g.w.hero.pos = at(3, 6);
+    g.update_vision();
+}
+
+#[test]
+fn walk_out_robbery_does_not_say_the_shopkeeper_gets_angry() {
+    let (mut g, keeper) = shop_arena();
+    rob_the_shop(&mut g);
+    assert!(g.message_log().iter().any(|m| m == "You escaped the shop without paying!"), "{:?}", g.message_log());
+    assert!(g.message_log().iter().any(|m| m.starts_with("You stole")), "{:?}", g.message_log());
+    assert!(g.mon(keeper).unwrap().shopkeeper().unwrap().angry);
+    assert!(!g.message_log().iter().any(|m| m.contains("gets angry!")), "{:?}", g.message_log());
+}
+
+#[test]
+fn pay_when_the_shopkeeper_is_visible_but_not_adjacent() {
+    let (mut g, keeper) = shop_arena();
+    rob_the_shop(&mut g);
+    let name = g.keeper_name(keeper);
+    assert!(g.can_see_monster(keeper), "the keeper should still be in view");
+    assert!(g.mon(keeper).unwrap().pos.dist(g.w.hero.pos) > 1);
+    let out = submit(&mut g, Command::Pay);
+    assert!(said(&out, &format!("{name} is not near enough to receive your payment.")), "{:?}", messages(&out));
+    assert!(!said(&out, "no shopkeeper here"), "{:?}", messages(&out));
+}
+
+#[test]
+fn wand_polymorph_is_silent_when_the_species_does_not_change() {
+    let mut g = arena("Wizard", &["-------", "|.@...|", "-------"]);
+    let bug = g.cat.monster_id("GRID_BUG").unwrap();
+    for k in g.cat.monster_kinds().collect::<Vec<_>>() {
+        if k != bug {
+            g.genocide(k);
+        }
+    }
+    let id = g
+        .make_monster(bug, at(3, 1), MakeOpts { peaceful: Some(false), asleep: Some(false), no_items: true, group: false, no_wait: true })
+        .unwrap();
+    g.update_vision();
+    let wand = give(&mut g, "WAN_POLYMORPH", 8);
+    for _ in 0..30 {
+        if g.mon(id).is_none() {
+            break;
+        }
+        let out = submit(&mut g, Command::Zap { item: Some(wand), aim: Some(Aim::Dir(Dir::E)), text: None });
+        if g.mon(id).is_some_and(|m| m.kind == bug) && !said(&out, "shudders!") {
+            assert!(!said(&out, "turns into a grid bug"), "{:?}", messages(&out));
+            assert!(!g.message_log().iter().any(|m| m.contains("turns into a grid bug")), "{:?}", g.message_log());
+            return;
+        }
+        if g.obj(wand).is_none_or(|o| o.spe <= 0) {
+            break;
+        }
+    }
+    panic!("never observed a same-species polymorph: {:?}", g.message_log());
 }

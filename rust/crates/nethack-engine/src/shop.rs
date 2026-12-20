@@ -284,19 +284,15 @@ impl Game {
         self.msg(format!("You owe {name} {amount} zorkmids."));
     }
 
-    /// Make a shopkeeper (or any peaceful) hostile.
+    /// Make a shopkeeper (or any peaceful) hostile. Vanilla `rile_shk()` /
+    /// `hot_pursuit()` are silent; `%s gets angry!` is `make_angry_shk()`.
     pub(crate) fn anger(&mut self, id: MonsterId) {
-        let was_shk = self.mon(id).is_some_and(|m| m.is_shopkeeper() && !m.shopkeeper().is_some_and(|s| s.angry));
         if let Some(m) = self.mon_mut(id) {
             m.peaceful = false;
             m.angered = true;
             if let Some(s) = m.shopkeeper_mut() {
                 s.angry = true;
             }
-        }
-        if was_shk {
-            let name = self.keeper_name(id);
-            self.msg(format!("{name} gets angry!"));
         }
     }
 
@@ -808,13 +804,48 @@ impl Game {
         self.give_monster(coins, k);
     }
 
-    /// `p`: pay the shopkeeper.
-    pub(crate) fn pay(&mut self) -> Act {
-        let keeper = self.shop_at(self.w.hero.pos).and_then(|(_, k)| k).or_else(|| {
-            self.w.hero.pos.neighbors().filter_map(|p| self.monster_at(p)).find(|m| self.mon(*m).is_some_and(|x| x.is_shopkeeper()))
-        });
-        let Some(k) = keeper else {
+    /// Which shopkeeper `dopay()` will talk to, or `None` after a refusal.
+    fn shopkeeper_to_pay(&mut self) -> Option<MonsterId> {
+        let hero = self.w.hero.pos;
+        let keepers: Vec<MonsterId> = self.monsters_here().into_iter().filter(|id| self.mon(*id).is_some_and(|m| m.is_shopkeeper())).collect();
+        let next_to = |g: &Game, k: MonsterId| g.mon(k).is_some_and(|m| m.pos.dist(hero) <= 1);
+        let adjacent: Vec<MonsterId> = keepers.iter().copied().filter(|k| next_to(self, *k)).collect();
+        if adjacent.len() == 1 {
+            return Some(adjacent[0]);
+        }
+        let seen: Vec<MonsterId> = keepers.iter().copied().filter(|k| self.can_see_monster(*k)).collect();
+        if keepers.is_empty() || (!self.blind() && seen.is_empty()) {
             self.msg("There appears to be no shopkeeper here to receive your payment.");
+            return None;
+        }
+        if seen.is_empty() {
+            self.msg("You can't see...");
+            return None;
+        }
+        let resident = self.shop_at(hero).and_then(|(_, k)| k);
+        if keepers.len() == 1 {
+            if let Some(k) = resident {
+                return Some(k);
+            }
+        }
+        if seen.len() == 1 {
+            let k = seen[0];
+            if resident != Some(k) && !next_to(self, k) {
+                let name = self.keeper_name(k);
+                self.msg(format!("{name} is not near enough to receive your payment."));
+                return None;
+            }
+            return Some(k);
+        }
+        resident.or_else(|| adjacent.first().copied()).or_else(|| {
+            self.msg("There appears to be no shopkeeper here to receive your payment.");
+            None
+        })
+    }
+
+    /// `p`: pay the shopkeeper (`dopay()`).
+    pub(crate) fn pay(&mut self) -> Act {
+        let Some(k) = self.shopkeeper_to_pay() else {
             return Act::Free;
         };
         let name = self.keeper_name(k);

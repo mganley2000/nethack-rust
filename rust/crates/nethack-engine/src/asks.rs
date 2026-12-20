@@ -31,6 +31,10 @@ pub enum PendingEffect {
     },
     /// `Which ring-finger, Right or Left?`
     RingFinger { item: crate::ids::ObjectId },
+    /// `To what level do you want to teleport?`
+    LevelTeleport { tries: u8 },
+    /// `Where do you want to be teleported?`
+    TeleportHere,
     /// Items still to identify; 0 means everything.
     Identify { left: u32 },
     BagAction { bag: ObjectId },
@@ -225,6 +229,17 @@ impl Game {
                     }
                 }
             }
+            PendingEffect::LevelTeleport { tries } => match text {
+                None => {}
+                Some(t) => self.answer_level_teleport(&t, tries),
+            },
+            PendingEffect::TeleportHere => {
+                let dest = match answer {
+                    Some(Choice::Pos(p)) => Some(p),
+                    _ => None,
+                };
+                self.answer_teleport_here(dest);
+            },
             PendingEffect::RingFinger { item } => {
                 let Some(t) = text.filter(|t| !t.is_empty()) else { return };
                 let left = matches!(t.chars().next(), Some('l' | 'L'));

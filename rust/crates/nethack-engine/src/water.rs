@@ -272,7 +272,7 @@ impl Game {
             self.msg("You attempt a teleport spell.");
             if !self.teleport_blocked() {
                 self.teleport_hero();
-                if !self.is_pool_at(self.w.hero.pos) {
+                if self.deferred.is_some() || !self.is_pool_at(self.w.hero.pos) {
                     return true;
                 }
             } else {

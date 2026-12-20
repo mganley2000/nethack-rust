@@ -168,7 +168,7 @@ impl Game {
                 if confused || cursed {
                     self.level_teleport_hero();
                 } else {
-                    self.teleport_hero();
+                    self.scrolltele(blessed);
                 }
             }
             "SCR_GOLD_DETECTION" => {
