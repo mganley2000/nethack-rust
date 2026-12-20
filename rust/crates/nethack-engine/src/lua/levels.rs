@@ -1424,7 +1424,9 @@ fn trap_spec(st: &St, v: Vec<Value>) {
     let pos = pos.map(|(x, y)| s.abs(x, y));
     let area = s.area();
     if let (Some(k), Some(p)) = (kind.as_deref().and_then(TrapKind::from_name), pos) {
-        s.level.add_trap(k, p);
+        let mut rng = s.rng.clone();
+        s.level.add_trap_rng(k, p, &mut rng);
+        s.rng = rng;
         if let Some(t) = s.level.trap_at_mut(p) {
             t.seen |= seen;
             t.dest = dest;

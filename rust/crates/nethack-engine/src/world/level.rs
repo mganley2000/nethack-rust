@@ -516,6 +516,33 @@ impl Level {
         self.traps.push(Trap::new(kind, p));
     }
 
+    /// `choose_trapnote()`: an unused squeaky-board pitch, or a random
+    /// one if every note is already taken. `except` is a board being
+    /// replaced, so its old pitch can be reused.
+    pub fn choose_trap_note(&self, rng: &mut Rng, except: Option<Pos>) -> u8 {
+        let mut used = [false; 12];
+        for t in &self.traps {
+            if t.kind == TrapKind::SqueakyBoard && Some(t.pos) != except {
+                used[(t.note % 12) as usize] = true;
+            }
+        }
+        let free: Vec<u8> = (0..12).filter(|&n| !used[n as usize]).collect();
+        if free.is_empty() {
+            rng.rn2(12) as u8
+        } else {
+            free[rng.rn2(free.len() as i32) as usize]
+        }
+    }
+
+    /// Place a trap, rolling a squeaky board's note when the trap is made.
+    pub fn add_trap_rng(&mut self, kind: TrapKind, p: Pos, rng: &mut Rng) {
+        let note = if kind == TrapKind::SqueakyBoard { self.choose_trap_note(rng, Some(p)) } else { 0 };
+        self.remove_trap(p);
+        let mut trap = Trap::new(kind, p);
+        trap.note = note;
+        self.traps.push(trap);
+    }
+
     pub fn room_at(&self, p: Pos) -> Option<usize> {
         self.cells.get(p).and_then(|c| c.room).map(|r| r as usize)
     }

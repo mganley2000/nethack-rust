@@ -8,7 +8,7 @@ use crate::command::{ItemOption, Prompt, PromptKind};
 use crate::destroy::Soaked;
 use crate::entity::Buc;
 use crate::game::{Act, Game};
-use crate::ids::ObjectId;
+use crate::ids::{ObjectId, HANDS};
 use crate::naming::{an, capitalize, plural};
 use crate::world::Terrain;
 
@@ -71,16 +71,50 @@ impl Game {
         }
     }
 
+    /// `dip_hands_ok()`: `-` for bare hands at a fountain, sink, or pool
+    /// when they are slippery (`Glib`).
+    fn can_wash_hands(&self) -> bool {
+        self.hero_has(Property::Glib) && self.dip_feature().is_some()
+    }
+
+    fn dip_name(&self, id: ObjectId) -> String {
+        if id == HANDS { "your hands".into() } else { self.the_obj(id) }
+    }
+
+    fn ask_dip(&mut self) -> Act {
+        let mut options: Vec<ItemOption> = self
+            .w
+            .hero
+            .inventory
+            .iter()
+            .copied()
+            .filter(|id| !self.object_is_class(*id, ObjectClass::Coin))
+            .filter_map(|id| Some(ItemOption { id, letter: self.obj(id)?.inv_letter?, label: self.doname(id) }))
+            .collect();
+        if self.can_wash_hands() {
+            options.insert(0, ItemOption { id: HANDS, letter: '-', label: "your hands".into() });
+        }
+        if options.is_empty() {
+            self.msg("You don't have anything to dip.");
+            return Act::Free;
+        }
+        Act::Ask(Prompt { text: "What do you want to dip?".into(), kind: PromptKind::Item { options } })
+    }
+
     /// `dodip()`.
     pub(crate) fn dip(&mut self, item: Option<ObjectId>, into: Option<ObjectId>) -> Act {
         let Some(id) = item else {
-            return self.ask_item("What do you want to dip?", "dip", |g, id| !g.object_is_class(id, ObjectClass::Coin));
+            return self.ask_dip();
         };
-        if !self.carried(id) {
+        if id != HANDS && !self.carried(id) {
             return Act::Free;
         }
         match into {
             Some(p) => {
+                if id == HANDS {
+                    self.msg("You can't fit your hand into the mouth of the bottle!");
+                    return Act::Free;
+                }
                 if !self.carried(p) {
                     return Act::Free;
                 }
@@ -88,8 +122,12 @@ impl Game {
             }
             None => {
                 if let Some(feature) = self.dip_feature() {
-                    let text = format!("Dip {} into the {feature}?", self.the_obj(id));
+                    let text = format!("Dip {} into the {feature}?", self.dip_name(id));
                     self.ask(Prompt { text, kind: PromptKind::YesNo }, PendingEffect::DipHere { item: id });
+                    return Act::Free;
+                }
+                if id == HANDS {
+                    self.msg("You can't fit your hand into the mouth of the bottle!");
                     return Act::Free;
                 }
                 let question = format!("What do you want to dip {} into?", self.the_obj(id));
@@ -113,12 +151,16 @@ impl Game {
             self.msg("You don't have anything to dip into.");
             return;
         }
-        let text = format!("What do you want to dip {} into?", self.the_obj(item));
+        let text = format!("What do you want to dip {} into?", self.dip_name(item));
         self.ask(Prompt { text, kind: PromptKind::Item { options } }, PendingEffect::DipInto { item });
     }
 
     /// The answer to the potion question asked by [`Game::ask_dip_into`].
     pub(crate) fn dip_into(&mut self, item: ObjectId, potion: ObjectId) {
+        if item == HANDS {
+            self.msg("You can't fit your hand into the mouth of the bottle!");
+            return;
+        }
         if self.carried(item) && self.carried(potion) && self.potion_dip(item, potion) == Act::Took {
             self.effect_took = true;
         }
@@ -126,7 +168,7 @@ impl Game {
 
     /// Dipping into the fountain or pool here.
     pub(crate) fn dip_here(&mut self, item: ObjectId) {
-        if !self.carried(item) {
+        if item != HANDS && !self.carried(item) {
             return;
         }
         self.effect_took = true;
@@ -135,7 +177,7 @@ impl Game {
             self.dip_fountain(item);
         } else if t == Terrain::Sink {
             self.dip_sink(item);
-        } else if self.w.hero.equipment.gloves == Some(item) {
+        } else if item == HANDS || self.w.hero.equipment.gloves == Some(item) {
             self.wash_hands();
         } else {
             self.water_damage(item, true);
@@ -145,7 +187,8 @@ impl Game {
     /// `wash_hands()`.
     pub(crate) fn wash_hands(&mut self) {
         let glib = self.w.hero.props.timed(Property::Glib) > 0;
-        self.msg(format!("You wash your {}{}.", if self.w.hero.equipment.gloves.is_some() { "gloved " } else { "" }, "hands"));
+        let gloved = if self.w.hero.equipment.gloves.is_some() { "gloved " } else { "" };
+        self.msg(format!("You wash your {gloved}hands in the water."));
         if glib {
             self.w.hero.props.set_timeout(Property::Glib, 0);
             self.msg("Your fingers are no longer slippery.");
@@ -189,6 +232,10 @@ impl Game {
 
     /// `potion_dip()`.
     fn potion_dip(&mut self, obj: ObjectId, potion: ObjectId) -> Act {
+        if obj == HANDS {
+            self.msg("You can't fit your hand into the mouth of the bottle!");
+            return Act::Free;
+        }
         let pk = self.kind_id(potion);
         if !self.object_is_class(potion, ObjectClass::Potion) {
             self.msg("That is a silly thing to dip into.");
@@ -464,11 +511,14 @@ impl Game {
 
     /// `dipfountain()`.
     fn dip_fountain(&mut self, obj: ObjectId) {
+        let hands = obj == HANDS || self.w.hero.equipment.gloves == Some(obj);
         let excalibur = self.cat.artifact_id("EXCALIBUR");
-        let o = self.obj(obj).cloned().expect("dipped");
+        let o = self.obj(obj).cloned();
         let made = excalibur.is_some_and(|a| self.w.objects.iter().any(|(_, x)| x.artifact == Some(a)));
         let knight = self.cat.roles[self.w.hero.role].name == "Knight";
-        if self.is_kind(obj, "LONG_SWORD") && self.w.hero.xlevel >= 5 && self.rng().rn2(if knight { 6 } else { 30 }) == 0 && o.quantity == 1 && o.artifact.is_none() && !made {
+        if !hands && o.as_ref().is_some_and(|o| {
+            self.is_kind(obj, "LONG_SWORD") && self.w.hero.xlevel >= 5 && o.quantity == 1 && o.artifact.is_none() && !made
+        }) && self.rng().rn2(if knight { 6 } else { 30 }) == 0 {
             if self.w.hero.alignment != crate::hero::Alignment::Lawful {
                 self.msg("A freezing mist rises from the water and envelopes the sword.");
                 self.msg("The fountain disappears!");
@@ -495,7 +545,7 @@ impl Game {
             self.fountain_vanishes();
             return;
         }
-        let er = if self.w.hero.equipment.gloves == Some(obj) {
+        let er = if hands {
             self.wash_hands();
             Soaked::Nothing
         } else {

@@ -134,8 +134,7 @@ pub struct Trap {
 impl Trap {
     pub fn new(kind: TrapKind, pos: Pos) -> Trap {
         let seen = matches!(kind, TrapKind::Hole | TrapKind::MagicPortal | TrapKind::VibratingSquare);
-        let note = ((pos.x * 7 + pos.y * 13).rem_euclid(12)) as u8;
-        Trap { kind, pos, seen, ammo: 50, once: false, dest: None, note }
+        Trap { kind, pos, seen, ammo: 50, once: false, dest: None, note: 0 }
     }
 
     /// `trapnote()`: "a C note", "an E flat".

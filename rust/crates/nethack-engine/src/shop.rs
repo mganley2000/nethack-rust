@@ -2,12 +2,15 @@
 
 use nethack_content::{Attribute, ObjectClass};
 
+use crate::asks::PendingEffect;
+use crate::command::{Choice, Prompt, PromptKind};
 use crate::entity::{MonsterRole, ObjLoc, ShopkeeperState};
 use crate::game::{Act, Confirm, Game};
 use crate::gen::MakeOpts;
 use crate::geom::Pos;
 use crate::hero::Gender;
 use crate::ids::{MonsterId, ObjectId};
+use crate::naming::capitalize;
 use crate::world::{RoomKind, ShopKind};
 
 /// Shopkeeper names by shop type (`shknam.c`).
@@ -857,29 +860,119 @@ impl Game {
                 s.debit = 0;
             }
         }
-        for o in self.w.hero.inventory.clone() {
-            let Some(x) = self.obj(o).cloned() else { continue };
-            if !x.unpaid {
-                continue;
-            }
-            let price = self.unit_price(o) * x.quantity as i64;
-            let credit = self.keeper_state(k).map_or(0, |s| s.credit);
-            if self.hero_gold() + credit < price {
-                self.msg(format!("You don't have enough money to buy {}.", self.the_obj(o)));
-                continue;
-            }
-            let cash = self.use_credit(k, price);
-            self.take_hero_gold(cash);
-            if cash > 0 {
-                self.give_monster_gold(k, cash);
-            }
-            if let Some(x) = self.obj_mut(o) {
-                x.unpaid = false;
-            }
-            self.msg(format!("You bought {} for {price} gold pieces.", self.doname(o)));
+        let items = self.unpaid_items();
+        if items.is_empty() {
+            self.thank_shop(k);
+            return Act::Took;
         }
+        if items.len() == 1 {
+            self.pay_one_item(k, items[0]);
+            self.thank_shop(k);
+            return Act::Took;
+        }
+        self.ask(
+            Prompt { text: "Itemized billing?".into(), kind: PromptKind::YesNo },
+            PendingEffect::ItemizedBilling { keeper: k, items, paid: debit > 0 },
+        );
+        if debit > 0 { Act::Took } else { Act::Free }
+    }
+
+    fn unpaid_items(&self) -> Vec<ObjectId> {
+        self.w.hero.inventory.iter().copied().filter(|o| self.obj(*o).is_some_and(|x| x.unpaid)).collect()
+    }
+
+    /// `doname()` without the unpaid/for-sale suffix (`paydoname()` with
+    /// `suppress_price`).
+    fn pay_name(&self, id: ObjectId) -> String {
+        let mut s = self.doname(id);
+        if let Some(i) = s.find(" (unpaid,") {
+            s.truncate(i);
+        } else if let Some(i) = s.find(" (for sale,") {
+            s.truncate(i);
+        }
+        s
+    }
+
+    fn pay_one_item(&mut self, k: MonsterId, o: ObjectId) -> bool {
+        let Some(x) = self.obj(o).cloned() else { return false };
+        if !x.unpaid || !self.carried(o) {
+            return false;
+        }
+        let price = self.unit_price(o) * x.quantity as i64;
+        let credit = self.keeper_state(k).map_or(0, |s| s.credit);
+        if self.hero_gold() + credit < price {
+            self.msg(format!("You don't have enough money to buy {}.", self.the_obj(o)));
+            return false;
+        }
+        let cash = self.use_credit(k, price);
+        self.take_hero_gold(cash);
+        if cash > 0 {
+            self.give_monster_gold(k, cash);
+        }
+        if let Some(x) = self.obj_mut(o) {
+            x.unpaid = false;
+        }
+        self.msg(format!("You bought {} for {price} gold pieces.", self.doname(o)));
+        true
+    }
+
+    fn thank_shop(&mut self, k: MonsterId) {
+        let name = self.keeper_name(k);
         self.msg(format!("Thank you for shopping in {name}'s {}!", self.shop_kind_name(k)));
-        Act::Took
+    }
+
+    pub(crate) fn answer_itemized_billing(&mut self, k: MonsterId, items: Vec<ObjectId>, paid: bool, answer: Option<Choice>) {
+        match answer {
+            Some(Choice::Yes) => self.ask_pay_bill_item(k, items, 0, paid),
+            Some(Choice::No) => {
+                let mut paid = paid;
+                for o in items {
+                    if self.pay_one_item(k, o) {
+                        paid = true;
+                        self.effect_took = true;
+                    }
+                }
+                if paid {
+                    self.thank_shop(k);
+                }
+            }
+            _ => {
+                if paid {
+                    self.thank_shop(k);
+                }
+            }
+        }
+    }
+
+    fn ask_pay_bill_item(&mut self, k: MonsterId, items: Vec<ObjectId>, index: usize, paid: bool) {
+        let Some(&o) = items.get(index) else {
+            if paid {
+                self.thank_shop(k);
+            }
+            return;
+        };
+        let price = self.obj(o).map_or(0, |x| self.unit_price(o) * x.quantity as i64);
+        let text = format!("{} for {price} zorkmids.  Pay?", capitalize(&self.pay_name(o)));
+        self.ask(Prompt { text, kind: PromptKind::YesNo }, PendingEffect::PayBillItem { keeper: k, items, index, paid });
+    }
+
+    pub(crate) fn answer_pay_bill_item(&mut self, k: MonsterId, items: Vec<ObjectId>, index: usize, mut paid: bool, answer: Option<Choice>) {
+        match answer {
+            Some(Choice::Yes) => {
+                if items.get(index).is_some_and(|&o| self.pay_one_item(k, o)) {
+                    paid = true;
+                    self.effect_took = true;
+                }
+            }
+            Some(Choice::No) => {}
+            _ => {
+                if paid {
+                    self.thank_shop(k);
+                }
+                return;
+            }
+        }
+        self.ask_pay_bill_item(k, items, index + 1, paid);
     }
 
     fn shop_kind_name(&self, k: MonsterId) -> &'static str {

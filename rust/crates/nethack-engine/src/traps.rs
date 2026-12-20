@@ -13,6 +13,13 @@ use crate::naming::{an, capitalize};
 use crate::world::{LevelKey, TrapKind};
 
 impl Game {
+    /// Place a trap, rolling a squeaky board's note (`choose_trapnote()`).
+    pub(crate) fn place_trap(&mut self, kind: TrapKind, p: Pos) {
+        let mut rng = self.w.rng.clone();
+        self.lvl_mut().add_trap_rng(kind, p, &mut rng);
+        self.w.rng = rng;
+    }
+
     fn mark_trap_seen(&mut self, p: Pos) {
         let key = self.here();
         if let Some(l) = self.level_mut(key) {

@@ -319,6 +319,7 @@ impl Game {
         };
 
         g.w.flags.next_attrib_check = 600;
+        g.w.flags.started_at = super::unix_now();
         g.w.flags.ant_index = g.rng().rn2(3) as u8;
         g.w.flags.tune = (0..5).map(|_| (b'A' + g.rng().rn2(7) as u8) as char).collect();
         g.add_bones(cfg.bones.clone());

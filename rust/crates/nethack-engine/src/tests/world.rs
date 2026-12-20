@@ -263,6 +263,61 @@ fn shopkeepers_greet_sell_and_buy() {
 }
 
 #[test]
+fn paying_several_unpaid_items_asks_itemized_billing() {
+    let (mut g, _) = shop_game();
+    g.give_hero_gold(5000);
+    let spot = at(1, 1);
+    g.w.hero.pos = spot;
+    let dagger = {
+        let k = g.kind_of("DAGGER");
+        let o = g.make_object(k, false);
+        g.place_here(o, spot);
+        o
+    };
+    let dart = {
+        let k = g.kind_of("DART");
+        let o = g.make_object(k, false);
+        g.place_here(o, spot);
+        o
+    };
+    submit(&mut g, Command::PickUp(Some(vec![dagger, dart])));
+    let unpaid: Vec<_> = g.hero().inventory.iter().copied().filter(|o| g.obj(*o).is_some_and(|x| x.unpaid)).collect();
+    assert_eq!(unpaid.len(), 2, "two unpaid goods");
+    let out = submit(&mut g, Command::Pay);
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "Itemized billing?"), "{:?}", messages(&out));
+    let out = choose(&mut g, Choice::Yes).unwrap();
+    let TurnState::NeedChoice(p) = &out.state else { panic!("expected a per-item Pay? {:?}", messages(&out)) };
+    assert!(p.text.ends_with(" Pay?"), "{}", p.text);
+    let first_name = p.text.clone();
+    choose(&mut g, Choice::Yes).unwrap();
+    let out = choose(&mut g, Choice::No).unwrap();
+    assert!(!matches!(out.state, TurnState::NeedChoice(_)), "no more billed items");
+    let still: Vec<_> = g.hero().inventory.iter().copied().filter(|o| g.obj(*o).is_some_and(|x| x.unpaid)).collect();
+    assert_eq!(still.len(), 1, "skipping the second item leaves it unpaid");
+    assert!(g.message_log().iter().any(|m| m.starts_with("You bought")), "{first_name}");
+    assert!(g.message_log().iter().any(|m| m.starts_with("Thank you for shopping")), "{:?}", g.message_log());
+}
+
+#[test]
+fn declining_itemized_billing_pays_everything() {
+    let (mut g, _) = shop_game();
+    g.give_hero_gold(5000);
+    let spot = at(1, 1);
+    g.w.hero.pos = spot;
+    for kind in ["DAGGER", "DART"] {
+        let k = g.kind_of(kind);
+        let o = g.make_object(k, false);
+        g.place_here(o, spot);
+        submit(&mut g, Command::PickUp(Some(vec![o])));
+    }
+    let out = submit(&mut g, Command::Pay);
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "Itemized billing?"));
+    let out = choose(&mut g, Choice::No).unwrap();
+    assert!(said(&out, "You bought") && said(&out, "Thank you for shopping"), "{:?}", messages(&out));
+    assert!(!g.hero().inventory.iter().any(|o| g.obj(*o).is_some_and(|x| x.unpaid)));
+}
+
+#[test]
 fn shopkeepers_quote_prices_and_welcome_back() {
     let (mut g, keeper) = shop_game();
     let name = g.mon(keeper).unwrap().name.clone().unwrap();

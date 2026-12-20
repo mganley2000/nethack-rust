@@ -138,6 +138,12 @@ pub struct GameFlags {
     /// (`stealmid`, `stealoid`).
     #[serde(default)]
     pub theft: Option<(crate::ids::MonsterId, crate::ids::ObjectId)>,
+    /// Wall-clock seconds from earlier sessions (`urealtime.realtime`).
+    #[serde(default)]
+    pub realtime: u64,
+    /// Unix time when this game (or session) started (`urealtime.start_timing`).
+    #[serde(default)]
+    pub started_at: i64,
 }
 
 /// An action paused on a prompt.
@@ -278,6 +284,16 @@ impl Game {
 
     pub fn turn(&self) -> u64 {
         self.w.turn
+    }
+
+    /// Wall-clock seconds the game has been played (`urealtime`).
+    pub(crate) fn elapsed_seconds(&self) -> u64 {
+        let extra = if self.w.flags.started_at > 0 {
+            unix_now().saturating_sub(self.w.flags.started_at) as u64
+        } else {
+            0
+        };
+        self.w.flags.realtime + extra
     }
 
     pub fn hero(&self) -> &Hero {
@@ -478,6 +494,10 @@ impl Game {
     pub(crate) fn hero_gender(&self) -> Gender {
         self.w.hero.gender
     }
+}
+
+pub(crate) fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 fn choice_fits(kind: &PromptKind, c: &Choice) -> bool {

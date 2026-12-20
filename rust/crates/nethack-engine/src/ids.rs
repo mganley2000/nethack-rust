@@ -15,6 +15,10 @@ macro_rules! id_type {
 id_type!(MonsterId);
 id_type!(ObjectId);
 
+/// Vanilla `&hands_obj`: not a real object. `#dip` offers `-` for this
+/// when the hero's hands are slippery at a fountain, sink, or pool.
+pub const HANDS: ObjectId = ObjectId(0);
+
 pub trait Id: Copy + Ord {
     fn from_raw(raw: u32) -> Self;
     fn raw(self) -> u32;

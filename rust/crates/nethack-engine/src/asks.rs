@@ -53,6 +53,19 @@ pub enum PendingEffect {
     DipHere { item: ObjectId },
     /// What to dip `item` into.
     DipInto { item: ObjectId },
+    /// "Itemized billing?" for several unpaid shop items.
+    ItemizedBilling {
+        keeper: crate::ids::MonsterId,
+        items: Vec<ObjectId>,
+        paid: bool,
+    },
+    /// "X for N zorkmids.  Pay?" for one billed item.
+    PayBillItem {
+        keeper: crate::ids::MonsterId,
+        items: Vec<ObjectId>,
+        index: usize,
+        paid: bool,
+    },
     /// "How much will you offer?" to a demon demanding `demand`.
     Bribe { demon: crate::ids::MonsterId, demand: i64 },
     /// What to write on `paper` with the magic marker `pen`.
@@ -272,6 +285,8 @@ impl Game {
                 _ => {}
             },
             PendingEffect::PayDamage { keeper, cost } => self.answer_damage_bill(keeper, cost, answer != Some(Choice::No)),
+            PendingEffect::ItemizedBilling { keeper, items, paid } => self.answer_itemized_billing(keeper, items, paid, answer),
+            PendingEffect::PayBillItem { keeper, items, index, paid } => self.answer_pay_bill_item(keeper, items, index, paid, answer),
             PendingEffect::DipHere { item } => match answer {
                 Some(Choice::Yes) => self.dip_here(item),
                 Some(Choice::No) => self.ask_dip_into(item),

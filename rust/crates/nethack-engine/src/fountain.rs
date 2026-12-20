@@ -512,7 +512,7 @@ impl Game {
     pub(crate) fn dip_sink(&mut self, obj: ObjectId) {
         let hero = self.w.hero.pos;
         let fresh = self.looted_at(hero) & looted::S_LRING == 0;
-        let hands = self.w.hero.equipment.gloves == Some(obj);
+        let hands = obj == crate::ids::HANDS || self.w.hero.equipment.gloves == Some(obj);
         if self.rng().rn2(if fresh { 25 } else { 15 }) == 0 {
             self.break_sink(hero);
             return;

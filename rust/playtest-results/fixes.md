@@ -2,7 +2,7 @@
 
 Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
 
-The workspace is green at 315 tests (299 in the engine); `tests/playtest_fixes.rs` holds the regression tests for this round.
+The workspace is green at 321 tests (305 in the engine); `tests/playtest_fixes.rs` holds the regression tests for this round.
 
 ## Fixed
 
@@ -20,6 +20,10 @@ The workspace is green at 315 tests (299 in the engine); `tests/playtest_fixes.r
 | Terrain | `#sit` on graves, sinks, fountains, altars (with altar wrath), ice, lava; kicking altars, fountains, thrones; engraving on stairs and refusing on fountains before asking for a stylus; enlightenment's Status and Attributes sections. | `dbba0e125` |
 | Misc | Holy and unholy water by alignment; "Continue eating?"; food poisoning vs illness with vanilla's countdown and Constitution recovery; peaceful humanoid chat (dwarves talk about mining, gnomes quote the sunlit lands); the view hides lighting of unseen squares. | `b7da71334` |
 | Headless player | `:` look, `-` for fingers, fresh transcripts per run, used bones removed. | `54a511f49` |
+| Shops | `p` with several unpaid items asks "Itemized billing?"; yes asks per item, no pays the rest. | |
+| Dip | Slippery hands at a fountain, sink, or pool can be chosen with `-` and washed. | |
+| Traps | A squeaky board's pitch is rolled when the trap is made, preferring an unused note. | |
+| Enlightenment | The Miscellaneous section reports total elapsed playing time. | |
 
 ## Not bugs (vanilla does the same)
 
@@ -33,11 +37,7 @@ The workspace is green at 315 tests (299 in the engine); `tests/playtest_fixes.r
 
 ## Still open
 
-- `p` with several unpaid items: vanilla asks "Itemized billing?"; the engine pays everything at once.
-- Washing slippery hands with `#dip` (needs a "hands" choice in item prompts).
 - No alternate-weapon slot, so a Valkyrie's dagger is quivered rather than readied for `x`.
-- Squeaky board notes are derived from the square, not rolled when the trap is made.
-- Enlightenment omits the "Miscellaneous" section (it needs real elapsed time).
 - Lanes not reached last round: Sokoban, Quest, Castle, Gehennom, endgame, robbery and Kops, bones, polymorph effects.
 
 ## Replays

@@ -155,7 +155,7 @@ impl Game {
                 continue;
             };
             match kind {
-                Some(k) => self.lvl_mut().add_trap(k, p),
+                Some(k) => self.place_trap(k, p),
                 None => self.make_random_trap(p),
             }
             if let Some(trap) = self.lvl_mut().trap_at_mut(p) {

@@ -348,7 +348,7 @@ impl Game {
             .map(|(k, _)| *k)
             .collect();
         if let Some(&k) = self.rng().choose(&kinds) {
-            self.lvl_mut().add_trap(k, p);
+            self.place_trap(k, p);
         }
     }
 

@@ -5,10 +5,11 @@ use std::sync::Arc;
 use nethack_content::{Catalog, ObjectClass};
 
 use super::*;
-use crate::command::TurnState;
+use crate::command::{PromptKind, TurnState};
 use crate::game::NewGame;
 use crate::geom::{Aim, Dir};
-use crate::world::Terrain;
+use crate::ids::HANDS;
+use crate::world::{Terrain, TrapKind};
 
 fn start(seed: u64, role: &str, race: &str) -> (Game, TurnOutcome) {
     let cfg = NewGame { seed, role: Some(role.into()), race: Some(race.into()), data_dir: None, pet: false, ..Default::default() };
@@ -264,11 +265,15 @@ fn kicking_a_fountain_says_so() {
 #[test]
 fn enlightenment_lists_status_and_attributes() {
     let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    g.w.flags.started_at = 0;
+    g.w.flags.realtime = 125;
     g.enlightenment();
     let log = g.message_log();
     assert!(log.iter().any(|m| m == "Status:") && log.iter().any(|m| m == "Attributes:"));
     assert!(log.iter().any(|m| m == "You are cold resistant."), "{log:?}");
     assert!(!log.iter().any(|m| m.contains("neither lucky")));
+    assert!(log.iter().any(|m| m == "Miscellaneous:"), "{log:?}");
+    assert!(log.iter().any(|m| m == "Total elapsed playing time is 2 minutes and 5 seconds."), "{log:?}");
 }
 
 #[test]
@@ -353,4 +358,50 @@ fn the_welcome_uses_the_role_greeting() {
     assert!(said(&out, "Konnichi wa Agent, welcome to NetHack!  You are a lawful ") && said(&out, "male human Samurai."), "{:?}", messages(&out));
     let (_, out) = start(1, "Wizard", "human");
     assert!(messages(&out)[0].starts_with("Hello Agent, welcome"), "{:?}", messages(&out));
+}
+
+#[test]
+fn dip_offers_hands_when_they_are_slippery() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let here = g.hero().pos;
+    g.lvl_mut().set_terrain(here, Terrain::Fountain);
+    g.w.hero.props.set_timeout(nethack_content::Property::Glib, 20);
+    let out = submit(&mut g, Command::Dip { item: None, into: None });
+    let TurnState::NeedChoice(p) = &out.state else { panic!("expected a dip menu {:?}", messages(&out)) };
+    let PromptKind::Item { options } = &p.kind else { panic!("expected item options") };
+    assert!(options.iter().any(|o| o.letter == '-' && o.id == HANDS), "{options:?}");
+    let out = choose(&mut g, Choice::Item(HANDS)).unwrap();
+    assert!(matches!(&out.state, TurnState::NeedChoice(p) if p.text == "Dip your hands into the fountain?"), "{:?}", messages(&out));
+    let out = choose(&mut g, Choice::Yes).unwrap();
+    assert!(said(&out, "You wash your hands in the water."), "{:?}", messages(&out));
+    assert!(said(&out, "Your fingers are no longer slippery."), "{:?}", messages(&out));
+    assert_eq!(g.w.hero.props.timed(nethack_content::Property::Glib), 0);
+}
+
+#[test]
+fn dip_omits_hands_when_they_are_not_slippery() {
+    let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+    let here = g.hero().pos;
+    g.lvl_mut().set_terrain(here, Terrain::Fountain);
+    let out = submit(&mut g, Command::Dip { item: None, into: None });
+    let TurnState::NeedChoice(p) = &out.state else { panic!("expected a dip menu {:?}", messages(&out)) };
+    let PromptKind::Item { options } = &p.kind else { panic!("expected item options") };
+    assert!(!options.iter().any(|o| o.letter == '-'), "{options:?}");
+}
+
+#[test]
+fn squeaky_board_notes_are_rolled_when_made() {
+    let mut g = arena("Valkyrie", &["-----", "|.@...|", "-----"]);
+    let a = g.hero().pos.step(Dir::E);
+    let b = a.step(Dir::E);
+    g.place_trap(TrapKind::SqueakyBoard, a);
+    g.place_trap(TrapKind::SqueakyBoard, b);
+    let n1 = g.lvl().trap_at(a).unwrap().note;
+    let n2 = g.lvl().trap_at(b).unwrap().note;
+    assert_ne!(n1, n2, "unused notes are preferred");
+    let from_square = crate::world::Trap::new(TrapKind::SqueakyBoard, crate::geom::Pos::new(1, 1));
+    assert_eq!(from_square.note, 0, "the pitch is not derived from the square");
+    let note = g.lvl().trap_at(a).unwrap().note_name();
+    let out = submit(&mut g, Command::Move(Dir::E));
+    assert!(said(&out, &format!("A board beneath you squeaks {note} loudly.")), "{:?}", messages(&out));
 }

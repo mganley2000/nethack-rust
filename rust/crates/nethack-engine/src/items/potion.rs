@@ -9,6 +9,45 @@ use crate::ids::ObjectId;
 
 const ATTR_GAIN: [&str; 6] = ["strong", "smart", "wise", "agile", "tough", "charismatic"];
 
+/// `fmt_elapsed_time()`: " 2 minutes and 5 seconds", or " none".
+pub(crate) fn fmt_elapsed_time(secs: u64) -> String {
+    let eseconds = secs % 60;
+    let etim = secs / 60;
+    let eminutes = etim % 60;
+    let ehours = (etim / 60) % 24;
+    let edays = etim / 60 / 24;
+    let mut fieldcnt = (edays > 0) as i32 + (ehours > 0) as i32 + (eminutes > 0) as i32 + (eseconds > 0) as i32;
+    if fieldcnt == 0 {
+        return " none".into();
+    }
+    let mut out = String::new();
+    let plur = |n: u64, w: &str| if n == 1 { w.to_string() } else { format!("{w}s") };
+    if edays > 0 {
+        out.push_str(&format!(" {edays} {}", plur(edays, "day")));
+        if fieldcnt > 1 {
+            out.push_str(if fieldcnt == 2 { " and" } else { "," });
+        }
+        fieldcnt -= 1;
+    }
+    if ehours > 0 {
+        out.push_str(&format!(" {ehours} {}", plur(ehours, "hour")));
+        if fieldcnt > 1 {
+            out.push_str(if fieldcnt == 2 { " and" } else { "," });
+        }
+        fieldcnt -= 1;
+    }
+    if eminutes > 0 {
+        out.push_str(&format!(" {eminutes} {}", plur(eminutes, "minute")));
+        if fieldcnt > 1 {
+            out.push_str(" and");
+        }
+    }
+    if eseconds > 0 {
+        out.push_str(&format!(" {eseconds} {}", plur(eseconds, "second")));
+    }
+    out
+}
+
 impl Game {
     /// `dodrink()`.
     pub(crate) fn quaff(&mut self, item: Option<ObjectId>) -> Act {
@@ -474,8 +513,26 @@ impl Game {
             let safe = self.prayer_safe();
             out.push(format!("You can {}safely pray.", if safe { "" } else { "not " }));
         }
+        out.push(String::new());
+        out.push("Miscellaneous:".into());
+        out.push(format!("Total elapsed playing time is{}.", fmt_elapsed_time(self.elapsed_seconds())));
         for line in out {
             self.msg(line);
         }
+    }
+}
+
+#[cfg(test)]
+mod elapsed_tests {
+    use super::fmt_elapsed_time;
+
+    #[test]
+    fn elapsed_time_matches_vanilla() {
+        assert_eq!(fmt_elapsed_time(0), " none");
+        assert_eq!(fmt_elapsed_time(5), " 5 seconds");
+        assert_eq!(fmt_elapsed_time(1), " 1 second");
+        assert_eq!(fmt_elapsed_time(125), " 2 minutes and 5 seconds");
+        assert_eq!(fmt_elapsed_time(3665), " 1 hour, 1 minute and 5 seconds");
+        assert_eq!(fmt_elapsed_time(90061), " 1 day, 1 hour, 1 minute and 1 second");
     }
 }
