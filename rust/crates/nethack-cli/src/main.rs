@@ -13,12 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use nethack_engine::save;
-use nethack_engine::{Catalog, Command, Game, GameEvent, NewGame, TurnOutcome, TurnState};
+use nethack_engine::{resolve_data_dir, Catalog, Command, Game, GameEvent, NewGame, TurnOutcome, TurnState};
 
 use keys::Input;
 use term::Term;
 
-const USAGE: &str = "usage: nethack [--seed N] [--name NAME] [--role ROLE] [--race RACE] [--no-pet] [--dir DIR] [--import FILE]";
+const USAGE: &str = "usage: nethack [--seed N] [--name NAME] [--role ROLE] [--race RACE] [--no-pet] [--dir DIR] [--datadir DIR] [--import FILE]";
 
 struct Options {
     game: NewGame,
@@ -32,6 +32,7 @@ fn parse_args() -> Result<Options, String> {
     let mut cfg = NewGame { seed: seed_from_clock(), ..Default::default() };
     let mut dir = PathBuf::from("nethack-data");
     let mut import = None;
+    let mut datadir = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
@@ -42,11 +43,19 @@ fn parse_args() -> Result<Options, String> {
             "--race" => cfg.race = Some(value()?),
             "--no-pet" => cfg.pet = false,
             "--dir" => dir = PathBuf::from(value()?),
+            "--datadir" => {
+                let p = PathBuf::from(value()?);
+                if nethack_engine::data_dir_if_valid(&p).is_none() {
+                    return Err(format!("{} is not a NetHack dat folder (dungeon.lua missing)", p.display()));
+                }
+                datadir = Some(p);
+            }
             "--import" => import = Some(PathBuf::from(value()?)),
             "-h" | "--help" => return Err(USAGE.into()),
             other => return Err(format!("unknown option {other}\n{USAGE}")),
         }
     }
+    cfg.data_dir = resolve_data_dir(datadir);
     Ok(Options { game: cfg, dir, import })
 }
 

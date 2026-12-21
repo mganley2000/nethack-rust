@@ -23,7 +23,7 @@ use crate::rng::Rng;
 use crate::view::PlayerView;
 use crate::world::{Dungeon, Level};
 
-pub use create::{default_data_dir, GameError, NewGame};
+pub use create::{data_dir_if_valid, default_data_dir, resolve_data_dir, GameError, NewGame};
 
 /// `NORMAL_SPEED`: movement points per action.
 pub const NORMAL_SPEED: i32 = 12;

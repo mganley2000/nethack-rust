@@ -69,7 +69,7 @@ mod tests;
 
 pub use command::{Choice, Command, CommandError, EndKind, Ending, ItemOption, MenuOption, Prompt, PromptKind, TurnState};
 pub use event::{Actor, Blast, GameEvent, RayKind};
-pub use game::{Game, GameError, NewGame, TurnOutcome, World};
+pub use game::{data_dir_if_valid, default_data_dir, resolve_data_dir, Game, GameError, NewGame, TurnOutcome, World};
 pub use geom::{Aim, Dir, Pos, COLNO, ROWNO};
 pub use ids::{MonsterId, ObjectId};
 pub use nethack_content::Catalog;

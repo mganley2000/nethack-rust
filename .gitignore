@@ -37,6 +37,7 @@ Debug/
 Release/
 binary/
 package/*
+dist/
 vspackage/
 vsbinary/
 build/

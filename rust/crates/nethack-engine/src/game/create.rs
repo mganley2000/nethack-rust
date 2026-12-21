@@ -1,6 +1,6 @@
 //! New game setup (`newgame()`, `u_init()`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use nethack_content::{Blessing, Catalog, ObjectClass, Property, StartingItem};
@@ -53,7 +53,38 @@ impl Default for NewGame {
 /// `dat/` of the source tree this crate was built from, if present.
 pub fn default_data_dir() -> Option<PathBuf> {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../dat");
-    p.join("dungeon.lua").exists().then_some(p)
+    data_dir_if_valid(&p)
+}
+
+/// True when `path` looks like a NetHack `dat/` tree (`dungeon.lua` present).
+pub fn data_dir_if_valid(path: &Path) -> Option<PathBuf> {
+    path.join("dungeon.lua").is_file().then(|| path.to_path_buf())
+}
+
+/// Where to load Lua level data from at runtime.
+///
+/// Order: explicit `--datadir`, `NETHACK_DAT`, `./dat` from cwd, `./dat` next
+/// to the running executable, then [`default_data_dir()`] (dev builds).
+pub fn resolve_data_dir(explicit: Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(p) = explicit {
+        return data_dir_if_valid(&p);
+    }
+    if let Ok(v) = std::env::var("NETHACK_DAT") {
+        if let Some(p) = data_dir_if_valid(Path::new(&v)) {
+            return Some(p);
+        }
+    }
+    if let Some(p) = data_dir_if_valid(Path::new("dat")) {
+        return Some(p);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            if let Some(p) = data_dir_if_valid(&parent.join("dat")) {
+                return Some(p);
+            }
+        }
+    }
+    default_data_dir()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +107,18 @@ impl std::fmt::Display for GameError {
 }
 
 impl std::error::Error for GameError {}
+
+#[cfg(test)]
+mod data_dir_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_finds_repo_dat_when_built_from_source() {
+        let Some(dat) = default_data_dir() else { return };
+        assert!(dat.join("dungeon.lua").is_file());
+        assert_eq!(resolve_data_dir(None), Some(dat));
+    }
+}
 
 /// Race-based starting inventory substitutions (`inv_subs[]`).
 const INV_SUBS: &[(&str, &str, &str)] = &[

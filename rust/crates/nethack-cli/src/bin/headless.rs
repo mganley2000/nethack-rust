@@ -14,7 +14,8 @@ use nethack_engine::hero::{Alignment, Gender};
 use nethack_engine::save::{self, Importer};
 use nethack_engine::view::terrain_symbol;
 use nethack_engine::{
-    Aim, Catalog, Choice, Command, Dir, Game, GameEvent, NewGame, PlayerView, Pos, TurnOutcome, TurnState,
+    resolve_data_dir, Aim, Catalog, Choice, Command, Dir, Game, GameEvent, NewGame, PlayerView, Pos, TurnOutcome,
+    TurnState,
 };
 use serde::Serialize;
 
@@ -31,6 +32,7 @@ usage: nethack-headless [options]
   --import FILE       start from a vanilla exportascii save (plain or gzip)
   --load FILE         restore a Rust save
   --dir DIR           saves, bones, and scores (default ./nethack-data)
+  --datadir DIR       Lua level data (default: NETHACK_DAT, ./dat, dat next to exe)
   --script FILE       read commands from FILE instead of stdin
   --out DIR           write transcript.log, last.txt, last.json, commands.txt
   --max-commands N    stop after N submitted commands
@@ -74,6 +76,7 @@ fn parse_args() -> Result<Options, String> {
     let mut max_commands = None;
     let mut json = false;
     let mut quiet = false;
+    let mut datadir = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
@@ -99,6 +102,13 @@ fn parse_args() -> Result<Options, String> {
             }
             "--no-pet" => cfg.pet = false,
             "--dir" => dir = PathBuf::from(value()?),
+            "--datadir" => {
+                let p = PathBuf::from(value()?);
+                if nethack_engine::data_dir_if_valid(&p).is_none() {
+                    return Err(format!("{} is not a NetHack dat folder (dungeon.lua missing)", p.display()));
+                }
+                datadir = Some(p);
+            }
             "--import" => import = Some(PathBuf::from(value()?)),
             "--load" => load = Some(PathBuf::from(value()?)),
             "--script" => script = Some(PathBuf::from(value()?)),
@@ -112,6 +122,7 @@ fn parse_args() -> Result<Options, String> {
             other => return Err(format!("unknown option {other}\n{USAGE}")),
         }
     }
+    cfg.data_dir = resolve_data_dir(datadir);
     Ok(Options { game: cfg, dir, import, load, script, out, max_commands, json, quiet })
 }
 
