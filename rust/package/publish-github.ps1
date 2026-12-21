@@ -64,7 +64,7 @@ https://github.com/mganley2000/nethack-rust
 
 The zip also contains `SOURCE.txt` with the same URL.
 '@
-        & $Gh release create v0.1.2 $zip --repo mganley2000/nethack-rust `
+        & $Gh release create v0.1.3 $zip --repo mganley2000/nethack-rust `
             --title 'Windows x64 console build' `
             --notes $releaseNotes
     }
