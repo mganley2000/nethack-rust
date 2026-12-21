@@ -1,0 +1,11 @@
+NetHack Rust is a derivative work based on NetHack.
+
+The NetHack General Public License (NGPL) applies to this port and to
+NetHack-derived game data in this repository. Read the full license text:
+
+  ../dat/license
+
+Upstream NetHack: https://github.com/NetHack/NetHack
+Official site: https://www.nethack.org/
+
+This port is not affiliated with or endorsed by the NetHack Dev Team.

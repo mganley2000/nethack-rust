@@ -6,9 +6,10 @@ After unzip, one folder should contain:
 
 ```text
 nethack-rust-win-x64/
-  README.txt       Quick start
+  README.txt       Quick start (includes unofficial-port notice)
+  SOURCE.txt       Link to full source on GitHub
   PLAYING.md       Full player guide
-  license          NetHack license (from dat/license)
+  license          NetHack General Public License (from dat/license)
   nethack.exe      Console game
   dat/             Level scripts (dungeon.lua, *.lua, nhlib.lua, …)
   nethack-data/    Created on first run (saves, bones, scores)
@@ -51,4 +52,4 @@ After `gh auth login`:
 .\package\publish-github.ps1
 ```
 
-Creates `mganley2000/nethack-rust` if needed, pushes to `main`, and attaches `dist/nethack-rust-win-x64.zip` as release `v0.1.0`. Use `-SkipRelease` to push only.
+Creates `mganley2000/nethack-rust` if needed, pushes `main`, and attaches `dist/nethack-rust-win-x64.zip` as release `v0.1.0` (release notes include license and source URL). Use `-SkipRelease` to push only.

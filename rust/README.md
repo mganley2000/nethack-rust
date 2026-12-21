@@ -2,6 +2,8 @@
 
 Cargo workspace for the Rust NetHack port.
 
+Licensing: this workspace is part of a NetHack derivative. See **[COPYING](COPYING)** and **[`../dat/license`](../dat/license)** (NGPL). This port is not affiliated with or endorsed by the NetHack Dev Team.
+
 ## Crates
 
 | Crate | Role |
@@ -54,7 +56,7 @@ See **[PLAYING.md](PLAYING.md)** for controls, command-line options, saves, and 
 .\package\package.ps1
 ```
 
-Produces `../dist/nethack-rust-win-x64.zip` with `nethack.exe`, `dat/`, `license`, and short README files.
+Produces `../dist/nethack-rust-win-x64.zip` with `nethack.exe`, `dat/`, `license`, `README.txt`, `SOURCE.txt`, and `PLAYING.md`.
 
 ## Playtest artifacts (local)
 

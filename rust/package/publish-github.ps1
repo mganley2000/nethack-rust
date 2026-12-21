@@ -1,4 +1,4 @@
-﻿# Create github.com/mganley2000/nethack-rust (once), push rust-engine-port as main, optional release zip.
+﻿# Create github.com/mganley2000/nethack-rust (once), push main, optional release zip.
 # Prereq: gh auth login   (https://cli.github.com/)
 param(
     [switch]$SkipRelease
@@ -39,9 +39,34 @@ try {
         if (-not (Test-Path $zip)) {
             & (Join-Path $PSScriptRoot 'package.ps1')
         }
-        & $Gh release create v0.1.0 $zip --repo mganley2000/nethack-rust `
+        $releaseNotes = @'
+Windows x64 console build of **nethack-rust** (unofficial NetHack Rust port).
+
+**Not affiliated with or endorsed by the NetHack Dev Team.**
+
+## Play
+
+1. Download and unzip `nethack-rust-win-x64.zip`.
+2. Run `nethack.exe` from that folder (keep `dat\` beside the exe).
+3. See `README.txt` and `PLAYING.md` in the zip.
+
+Example: `nethack.exe --role Valkyrie --race human --name Player`
+
+## License
+
+NetHack-derived; distributed under the NetHack General Public License. The zip includes the full `license` text.
+
+## Source
+
+Complete source to build this binary:
+
+https://github.com/mganley2000/nethack-rust
+
+The zip also contains `SOURCE.txt` with the same URL.
+'@
+        & $Gh release create v0.1.1 $zip --repo mganley2000/nethack-rust `
             --title 'Windows x64 console build' `
-            --notes 'Unpack and run nethack.exe; see README.txt and PLAYING.md in the zip.'
+            --notes $releaseNotes
     }
 
     Write-Host 'Done: https://github.com/mganley2000/nethack-rust'
