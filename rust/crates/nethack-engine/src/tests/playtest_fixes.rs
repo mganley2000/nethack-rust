@@ -1550,3 +1550,80 @@ fn magic_missile_kill_of_a_seen_kobold_is_not_duplicated() {
         assert_eq!(kills, vec!["You kill the kobold!".to_string()], "{:?}", messages(&out));
     }
 }
+
+#[test]
+fn poisoned_dart_trap_death_announces_and_ends() {
+    let mut died = 0;
+    for seed in 0..400 {
+        let mut g = arena("Valkyrie", &["-----", "|.@.|", "-----"]);
+        g.w.rng = crate::rng::Rng::new(seed);
+        g.w.hero.hp = 1;
+        let east = g.hero().pos.step(Dir::E);
+        g.lvl_mut().add_trap(TrapKind::Dart, east);
+        let out = submit(&mut g, Command::Move(Dir::E));
+        if !said(&out, "hit by") && !said(&out, "little dart") {
+            continue;
+        }
+        if g.is_over() {
+            died += 1;
+            let msgs = messages(&out);
+            assert!(said(&out, "You die...") || said(&out, "poison was deadly"), "seed {seed}: {msgs:?}");
+            match &out.state {
+                TurnState::GameOver(end) => {
+                    assert!(end.cause.contains("dart") || end.cause.contains("poison"), "seed {seed}: {}", end.cause);
+                }
+                other => panic!("seed {seed}: {other:?} {msgs:?}"),
+            }
+            let _ = g.view();
+            let _ = g.score_entry();
+            assert_eq!(g.hero().hp, 0, "seed {seed}: dead hero HP should be 0");
+        }
+    }
+    assert!(died > 0, "no dart-trap death in 400 seeds");
+}
+
+#[test]
+fn real_level_one_dart_trap_death_still_returns_a_view() {
+    let mut found = 0;
+    for seed in 1..80 {
+        let (mut g, _) = start_play(seed, "Valkyrie", "human");
+        let traps: Vec<_> = g.lvl().traps.iter().filter(|t| t.kind == TrapKind::Dart).map(|t| t.pos).collect();
+        if traps.is_empty() {
+            continue;
+        }
+        found += 1;
+        let trap = traps[0];
+        // Stand next to the trap if possible, then step on.
+        let stand = [Dir::E, Dir::W, Dir::N, Dir::S, Dir::NE, Dir::NW, Dir::SE, Dir::SW]
+            .into_iter()
+            .map(|d| (d, trap.step(d)))
+            .find(|(_, p)| p.is_ok() && g.lvl().terrain(*p).is_walkable() && g.monster_at(*p).is_none());
+        let Some((from_dir, stand_pos)) = stand else { continue };
+        g.w.hero.pos = stand_pos;
+        g.w.hero.hp = 1;
+        g.update_vision();
+        let step = match from_dir {
+            Dir::E => Dir::W,
+            Dir::W => Dir::E,
+            Dir::N => Dir::S,
+            Dir::S => Dir::N,
+            Dir::NE => Dir::SW,
+            Dir::NW => Dir::SE,
+            Dir::SE => Dir::NW,
+            Dir::SW => Dir::NE,
+        };
+        let out = g.submit(Command::Move(step)).expect("move onto dart trap");
+        let _ = out.view.hero;
+        if g.is_over() {
+            assert!(g.score_entry().is_some());
+            assert_eq!(g.hero().hp, 0);
+            let msgs = messages(&out);
+            assert!(
+                msgs.iter().any(|m| m.contains("die") || m.contains("deadly") || m.contains("poison")),
+                "seed {seed}: {msgs:?}"
+            );
+            return;
+        }
+    }
+    panic!("no real level-1 dart death in seeds 1..80 (dart levels found: {found})");
+}

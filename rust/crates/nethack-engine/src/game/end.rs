@@ -32,6 +32,11 @@ impl Game {
             cause
         };
         if kind == EndKind::Died {
+            // Vanilla `done()` zeros HP so the status line does not stay negative.
+            self.w.hero.hp = 0;
+            if let Some(form) = self.w.hero.polymorph.as_mut() {
+                form.hp = 0;
+            }
             if announce {
                 self.msg("You die...");
             }

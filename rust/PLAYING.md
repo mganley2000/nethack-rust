@@ -49,7 +49,7 @@ Environment variable **`NETHACK_DAT`** can point at `dat/` instead of `--datadir
 - **Resume**: if `nethack-data/save.json` exists, the next run restores it and removes that file (same idea as vanilla).
 - **Save and quit**: press **`S`**, confirm with **`y`**. Writes `save.json` under `--dir`.
 - **Quit without saving**: **`Q`**, then **`y`**.
-- **Death**: bones may be written under `nethack-data/bones/`; scores append to `nethack-data/scores.json`.
+- **Death**: the client shows `You die...`, then a review of the cause, score, attributes, inventory, and high scores. Bones may be written under `nethack-data/bones/`; scores append to `nethack-data/scores.json`. Press Enter after the score list if the window would otherwise close.
 
 ## Controls
 

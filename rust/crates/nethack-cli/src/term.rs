@@ -78,9 +78,20 @@ impl Term {
 
     /// Show messages a line at a time, pausing on `--More--` between lines.
     pub fn messages(&mut self, messages: &[String]) -> io::Result<()> {
+        self.show_messages(messages, false)
+    }
+
+    /// Like [`Term::messages`], and also pause on the last line so a death
+    /// message such as `You die...` stays up until the player dismisses it.
+    pub fn messages_pause(&mut self, messages: &[String]) -> io::Result<()> {
+        self.show_messages(messages, true)
+    }
+
+    fn show_messages(&mut self, messages: &[String], pause_last: bool) -> io::Result<()> {
         let pages = render::message_pages(messages, WIDTH);
         for (i, page) in pages.iter().enumerate() {
-            if i + 1 < pages.len() {
+            let last = i + 1 == pages.len();
+            if !last || pause_last {
                 self.top_line(&format!("{page} --More--"))?;
                 while !matches!(self.key()?.code, KeyCode::Enter | KeyCode::Esc | KeyCode::Char(' ')) {}
             } else {

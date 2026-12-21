@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use nethack_engine::save;
-use nethack_engine::{resolve_data_dir, Catalog, Command, Game, GameEvent, NewGame, TurnOutcome, TurnState};
+use nethack_engine::{resolve_data_dir, Catalog, Command, EndKind, Ending, Game, GameEvent, NewGame, PlayerView, TurnOutcome, TurnState};
 
 use keys::Input;
 use term::Term;
@@ -145,21 +145,85 @@ enum Outcome {
     Over,
 }
 
-fn play(game: &mut Game, first: TurnOutcome, bones_dir: &Path) -> io::Result<Outcome> {
+/// Record bones and the score, then show the death/escape summary,
+/// inventory, attributes, and high scores until a key is pressed.
+fn show_ending(term: &mut Term, game: &Game, dir: &Path, end: &Ending, view: &PlayerView) -> io::Result<()> {
+    if let Some(b) = game.bones() {
+        let _ = save::save_bones_file(&dir.join("bones"), b);
+    }
+    let path = dir.join("scores.json");
+    let rank = game.score_entry().and_then(|entry| save::record_score(&path, entry).unwrap_or(None));
+    let s = &view.status;
+    let heading = match end.kind {
+        EndKind::Died => "You died.",
+        EndKind::Quit => "You quit.",
+        EndKind::Escaped => "You escaped.",
+        EndKind::Ascended => "You ascended.",
+    };
+    let summary = vec![
+        heading.to_string(),
+        end.cause.clone(),
+        format!("{} on dungeon level {}", if s.dungeon.is_empty() { "Dungeon" } else { &s.dungeon }, end.depth),
+        format!("Score: {}    Gold: {}    Turns: {}", end.score, s.gold, end.turn),
+        format!("HP: {} ({})    Experience level: {}", s.hp.max(0), s.hpmax, s.xlevel),
+        format!(
+            "St:{} Dx:{} Co:{} In:{} Wi:{} Ch:{}",
+            s.strength, s.dexterity, s.constitution, s.intelligence, s.wisdom, s.charisma
+        ),
+    ];
+    term.overlay("Game over", &summary)?;
+    let mut inventory = Vec::new();
+    if view.inventory.is_empty() {
+        inventory.push("(nothing)".into());
+    } else {
+        for item in &view.inventory {
+            let worn = item.equipped.as_deref().map(|e| format!(" ({e})")).unwrap_or_default();
+            inventory.push(format!("{} - {}{worn}", item.letter, item.name));
+        }
+    }
+    term.overlay("Inventory at the end:", &inventory)?;
+    let mut scores = Vec::new();
+    if let Some(r) = rank {
+        scores.push(format!("You made the high score list at rank {r}."));
+        scores.push(String::new());
+    }
+    for (i, e) in save::load_scores(&path).iter().take(10).enumerate() {
+        scores.push(format!("{:3}. {:>8}  {} the {}, {} on level {}", i + 1, e.score, e.name, e.role, e.cause, e.depth));
+    }
+    term.overlay("High scores:", &scores)
+}
+
+/// Keep a double-clicked console open long enough to read the score list.
+fn pause_before_exit() {
+    use std::io::{IsTerminal, Write};
+    if io::stdin().is_terminal() {
+        print!("Press Enter to exit.");
+        let _ = io::stdout().flush();
+        let mut line = String::new();
+        let _ = io::stdin().read_line(&mut line);
+    }
+}
+
+fn play(game: &mut Game, first: TurnOutcome, dir: &Path) -> io::Result<Outcome> {
+    let bones_dir = dir.join("bones");
     let mut term = Term::new()?;
     let mut out = first;
     loop {
         for e in &out.events {
             if let GameEvent::BonesLoaded { key } = e {
-                save::remove_bones_file(bones_dir, *key);
+                save::remove_bones_file(&bones_dir, *key);
             }
         }
         term.draw(&out.view)?;
-        term.messages(&messages(&out))?;
+        let over = matches!(out.state, TurnState::GameOver(_));
+        if over {
+            term.messages_pause(&messages(&out))?;
+        } else {
+            term.messages(&messages(&out))?;
+        }
         let cmd = match &out.state {
             TurnState::GameOver(end) => {
-                term.messages(&[format!("{} on turn {} with {} points.  --More--", end.cause, end.turn, end.score)])?;
-                term.key()?;
+                show_ending(&mut term, game, dir, end, &out.view)?;
                 return Ok(Outcome::Over);
             }
             TurnState::NeedChoice(p) => match prompt::answer(&mut term, p)? {
@@ -214,7 +278,6 @@ fn main() {
         }
     };
     let dir = opts.dir.clone();
-    let bones_dir = dir.join("bones");
     let (mut game, first) = match start(opts, Arc::new(Catalog::builtin())) {
         Ok(g) => g,
         Err(e) => {
@@ -222,7 +285,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    match play(&mut game, first, &bones_dir) {
+    match play(&mut game, first, &dir) {
         Ok(Outcome::Saved) => match save::save_file(&dir.join("save.json"), &game) {
             Ok(()) => println!("Saved in {}.", dir.join("save.json").display()),
             Err(e) => {
@@ -232,20 +295,14 @@ fn main() {
         },
         Ok(Outcome::Quit) => println!("Goodbye."),
         Ok(Outcome::Over) => {
-            if let Some(b) = game.bones() {
-                let _ = save::save_bones_file(&bones_dir, b);
-            }
             if let Some(entry) = game.score_entry() {
                 let path = dir.join("scores.json");
-                let rank = save::record_score(&path, entry.clone()).unwrap_or(None);
                 println!("{}: {} ({} points, turn {})", entry.name, entry.cause, entry.score, entry.turn);
-                if let Some(r) = rank {
-                    println!("You made the high score list at rank {r}.");
-                }
                 for (i, e) in save::load_scores(&path).iter().take(10).enumerate() {
                     println!("{:3}. {:>8}  {} the {}, {} on level {}", i + 1, e.score, e.name, e.role, e.cause, e.depth);
                 }
             }
+            pause_before_exit();
         }
         Err(e) => {
             eprintln!("terminal error: {e}");
