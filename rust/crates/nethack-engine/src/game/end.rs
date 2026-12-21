@@ -8,6 +8,16 @@ impl Game {
     /// End the game, unless an amulet of life saving intervenes.
     /// `cause` reads as a tombstone line: "killed by a jackal".
     pub(crate) fn hero_dies(&mut self, cause: &str, kind: EndKind) {
+        self.finish_death(cause, kind, true);
+    }
+
+    /// Death after the caller already printed the vanilla line
+    /// (`You die from starvation.`, and similar).
+    pub(crate) fn hero_dies_after_message(&mut self, cause: &str, kind: EndKind) {
+        self.finish_death(cause, kind, false);
+    }
+
+    fn finish_death(&mut self, cause: &str, kind: EndKind, announce: bool) {
         if self.is_over() {
             return;
         }
@@ -22,7 +32,9 @@ impl Game {
             cause
         };
         if kind == EndKind::Died {
-            self.msg("You die...");
+            if announce {
+                self.msg("You die...");
+            }
             self.event(GameEvent::HeroDied { cause: cause.to_string() });
             self.maybe_make_bones();
         }

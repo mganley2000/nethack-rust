@@ -247,7 +247,8 @@ impl Game {
         }
         let con = self.w.hero.attr(Attribute::Con);
         if self.w.hero.nutrition < -(100 + 10 * con) {
-            self.hero_dies("starvation", crate::command::EndKind::Died);
+            self.msg("You die from starvation.");
+            self.hero_dies_after_message("starvation", crate::command::EndKind::Died);
         } else if self.w.hero.nutrition <= 0 && self.w.helpless == 0 {
             let n = self.w.hero.nutrition;
             if self.rng().rn2(20 - n / 10) >= 19 {

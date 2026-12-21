@@ -336,7 +336,7 @@ impl Game {
         self.lvl_mut().remove_trap(pos);
         match self.w.dungeon.below(here) {
             Some(dest) => {
-                self.lvl_mut().add_trap(TrapKind::Hole, pos);
+                self.place_trap(TrapKind::Hole, pos);
                 self.msg("You dig a hole through the floor.");
                 self.msg("You fall through...");
                 self.w.occupation = None;

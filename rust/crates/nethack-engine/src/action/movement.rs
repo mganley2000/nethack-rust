@@ -406,6 +406,7 @@ impl Game {
                 if self.rng().rn2(25) < score {
                     self.set_door(p, DoorState::Closed);
                     self.msg("The door closes.");
+                    self.remember_terrain(p);
                 } else {
                     self.msg("The door resists!");
                 }

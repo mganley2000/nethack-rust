@@ -490,6 +490,12 @@ impl Builder<'_> {
             if kind == TrapKind::Teleport && launch.n("x") > 0 {
                 trap.dest = Some(pos(launch.n("x"), launch.n("y")));
             }
+            if kind.is_hole() {
+                let dst = key_of(t.rec("dst"));
+                if dst.level > 0 {
+                    trap.fall_to = Some(dst);
+                }
+            }
             if kind == TrapKind::MagicPortal {
                 let dst = key_of(t.rec("dst"));
                 if dst.dungeon != key.dungeon || self.w.dungeon.branches.iter().any(|b| b.from == key || b.to == key) {

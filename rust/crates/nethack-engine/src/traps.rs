@@ -13,11 +13,74 @@ use crate::naming::{an, capitalize};
 use crate::world::{LevelKey, TrapKind};
 
 impl Game {
-    /// Place a trap, rolling a squeaky board's note (`choose_trapnote()`).
+    /// Place a trap, rolling a squeaky board's note (`choose_trapnote()`)
+    /// and a hole's destination (`hole_destination()`).
     pub(crate) fn place_trap(&mut self, kind: TrapKind, p: Pos) {
         let mut rng = self.w.rng.clone();
         self.lvl_mut().add_trap_rng(kind, p, &mut rng);
         self.w.rng = rng;
+        self.store_hole_destination(p);
+    }
+
+    /// `hole_destination()`: one level down, sometimes more. Rolled when
+    /// the trap is made and reused on every later fall.
+    fn roll_hole_destination(&mut self) -> Option<LevelKey> {
+        let mut dest = self.w.dungeon.below(self.here())?;
+        while self.rng().rn2(4) == 0 {
+            match self.w.dungeon.below(dest) {
+                Some(next) if next.dungeon == dest.dungeon => dest = next,
+                _ => break,
+            }
+        }
+        Some(dest)
+    }
+
+    /// Record a hole's landing if it does not already have one.
+    pub(crate) fn store_hole_destination(&mut self, p: Pos) {
+        let Some(kind) = self.lvl().trap_at(p).map(|t| t.kind) else { return };
+        if !kind.is_hole() || self.lvl().trap_at(p).is_some_and(|t| t.fall_to.is_some()) {
+            return;
+        }
+        let dest = self.roll_hole_destination();
+        if let Some(t) = self.lvl_mut().trap_at_mut(p) {
+            t.fall_to = dest;
+        }
+    }
+
+    /// After a level is generated or loaded, give every hole a stored landing.
+    pub(crate) fn fill_hole_destinations(&mut self, key: LevelKey) {
+        let holes: Vec<Pos> = self
+            .level(key)
+            .map(|l| l.traps.iter().filter(|t| t.kind.is_hole() && t.fall_to.is_none()).map(|t| t.pos).collect())
+            .unwrap_or_default();
+        if holes.is_empty() {
+            return;
+        }
+        let saved = self.w.hero.level;
+        self.w.hero.level = key;
+        for p in holes {
+            self.store_hole_destination(p);
+        }
+        self.w.hero.level = saved;
+    }
+
+    /// Landing for a fall through the hole at `p` (`t->dst`, then clamped).
+    fn hole_landing(&mut self, p: Pos) -> Option<LevelKey> {
+        if self.lvl().trap_at(p).is_some_and(|t| t.fall_to.is_none()) {
+            self.store_hole_destination(p);
+        }
+        let dest = self.lvl().trap_at(p).and_then(|t| t.fall_to).or_else(|| self.roll_hole_destination())?;
+        Some(self.clamp_hole_destination(dest))
+    }
+
+    /// `clamp_hole_destination()`: do not fall past this dungeon's bottom.
+    fn clamp_hole_destination(&self, mut dest: LevelKey) -> LevelKey {
+        if let Some(info) = self.w.dungeon.info(dest.dungeon) {
+            if dest.level > info.levels {
+                dest.level = info.levels;
+            }
+        }
+        dest
     }
 
     fn mark_trap_seen(&mut self, p: Pos) {
@@ -37,19 +100,6 @@ impl Game {
             l.remove_trap(p);
             l.memory[p].trap = None;
         }
-    }
-
-    /// Where falling through a trap door or hole lands: one level down,
-    /// sometimes more (`fall_through()`).
-    fn fall_destination(&mut self) -> Option<LevelKey> {
-        let mut dest = self.w.dungeon.below(self.here())?;
-        while self.rng().rn2(4) == 0 {
-            match self.w.dungeon.below(dest) {
-                Some(next) if next.dungeon == dest.dungeon => dest = next,
-                _ => break,
-            }
-        }
-        Some(dest)
     }
 
     /// `dotrap()`.
@@ -84,7 +134,6 @@ impl Game {
         let sokoban = self.lvl().flags.sokoban;
         let airborne = self.levitating() || self.flying();
         let verb = if self.flying() { "fly" } else { "float" };
-        let _ = plunge;
         self.mark_trap_seen(p);
         match kind {
             TrapKind::Arrow | TrapKind::Dart => {
@@ -241,14 +290,18 @@ impl Game {
                     self.msg(format!("You {verb} over {}.", an(name)));
                     return;
                 }
-                let Some(dest) = self.fall_destination() else {
+                let Some(dest) = self.hole_landing(p) else {
                     self.msg(format!("{} opens up under you, but you don't fall.", capitalize(&an(name))));
                     return;
                 };
-                if kind == TrapKind::TrapDoor {
-                    self.msg("A trap door opens up under you!");
-                } else {
-                    self.msg("There's a gaping hole under you!");
+                // `fall_through()` prints the step-in line only when the
+                // hero did not deliberately plunge (`TOOKPLUNGE`).
+                if !plunge {
+                    if kind == TrapKind::TrapDoor {
+                        self.msg("A trap door opens up under you!");
+                    } else {
+                        self.msg("There's a gaping hole under you!");
+                    }
                 }
                 let dist = (self.w.dungeon.depth(dest) - self.depth()).max(1);
                 if dist > 1 {
@@ -444,7 +497,7 @@ impl Game {
                 if seen {
                     self.msg(format!("{name} falls through {}!", an(trap.kind.name())));
                 }
-                match self.fall_destination() {
+                match self.hole_landing(trap.pos) {
                     Some(dest) => {
                         self.migrate_monster(id, dest);
                         false

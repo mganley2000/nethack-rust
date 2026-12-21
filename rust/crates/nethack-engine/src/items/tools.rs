@@ -648,7 +648,7 @@ impl Game {
         let here = self.here();
         let can_dig_down = self.w.dungeon.below(here).is_some() && !self.lvl().flags.hard_floor;
         let pit = self.rng().rn2(spe.max(1)) < 3 || !can_dig_down;
-        self.lvl_mut().add_trap(if pit { TrapKind::Pit } else { TrapKind::Hole }, p);
+        self.place_trap(if pit { TrapKind::Pit } else { TrapKind::Hole }, p);
         if let Some(tr) = self.lvl_mut().trap_at_mut(p) {
             tr.seen = true;
         }

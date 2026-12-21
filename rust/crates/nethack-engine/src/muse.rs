@@ -638,7 +638,7 @@ impl Game {
 
     fn add_trap_at(&mut self, p: Pos, kind: TrapKind) {
         if self.lvl().trap_at(p).is_none() {
-            self.lvl_mut().traps.push(crate::world::Trap::new(kind, p));
+            self.place_trap(kind, p);
         }
     }
 

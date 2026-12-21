@@ -30,6 +30,11 @@ impl Game {
         })
     }
 
+    /// Blindfold, towel, or lenses (`ublindf`).
+    pub(crate) fn is_eyewear(&self, id: ObjectId) -> bool {
+        self.otyp(id).is_some_and(|k| EYEWEAR.contains(&self.cat.object(k).id.as_str()))
+    }
+
     fn accessory_worn(&self, id: ObjectId) -> bool {
         let e = &self.w.hero.equipment;
         [e.left_ring, e.right_ring, e.amulet, e.blindfold].contains(&Some(id))

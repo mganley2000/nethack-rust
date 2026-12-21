@@ -34,6 +34,7 @@ impl Game {
         }
         let outer = std::mem::replace(&mut self.in_mklev, true);
         self.make_level(key);
+        self.fill_hole_destinations(key);
         self.in_mklev = outer;
     }
 

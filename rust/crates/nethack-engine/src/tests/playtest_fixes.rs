@@ -816,6 +816,8 @@ fn starvation_kills_without_draining_hp() {
     }
     assert!(over, "should die of starvation");
     assert_eq!(g.w.hero.hp, hp, "vanilla starvation does not drain HP");
+    assert!(g.message_log().iter().any(|m| m == "You die from starvation."), "{:?}", g.message_log());
+    assert!(!g.message_log().iter().any(|m| m == "You die..."), "{:?}", g.message_log());
 }
 
 fn vanilla_with_control(seed: u64) -> Option<Game> {
@@ -1427,14 +1429,74 @@ fn partial_non_itemized_bill_does_not_thank() {
 #[test]
 fn plunging_through_a_seen_hole() {
     let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    g.w.hero.hp = 80;
+    g.w.hero.hpmax = 80;
     let hole = at(2, 1);
-    g.lvl_mut().add_trap(TrapKind::Hole, hole);
+    g.place_trap(TrapKind::Hole, hole);
     if let Some(t) = g.lvl_mut().trap_at_mut(hole) {
         t.seen = true;
     }
+    g.w.hero.pos = hole;
+    let from = g.here();
     let out = submit(&mut g, Command::GoDown);
     assert!(!said(&out, "You can't go down here."), "{:?}", messages(&out));
-    assert!(g.here().level > 1 || said(&out, "gaping hole") || said(&out, "fall"), "{:?} {:?}", g.here(), messages(&out));
+    assert!(!said(&out, "There's a gaping hole under you!"), "{:?}", messages(&out));
+    assert_ne!(g.here(), from, "the plunge should drop the hero");
+}
+
+#[test]
+fn a_hole_keeps_the_destination_rolled_when_it_was_made() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    g.w.hero.hp = 80;
+    g.w.hero.hpmax = 80;
+    let hole = g.w.hero.pos;
+    g.place_trap(TrapKind::Hole, hole);
+    let stored = g.lvl().trap_at(hole).and_then(|t| t.fall_to).expect("hole destination");
+    for _ in 0..40 {
+        let _ = g.submit(Command::Rest);
+    }
+    assert_eq!(g.lvl().trap_at(hole).and_then(|t| t.fall_to), Some(stored), "resting must not reroll the landing");
+    g.hero_plunge(hole);
+    assert_eq!(g.here(), stored, "the fall uses the stored landing");
+}
+
+#[test]
+fn wear_offers_a_carried_blindfold() {
+    let mut g = arena("Wizard", &["-----", "|.@.|", "-----"]);
+    let blindfold = give(&mut g, "BLINDFOLD", 0);
+    let out = submit(&mut g, Command::Wear(None));
+    assert!(!said(&out, "You don't have anything to wear."), "{:?}", messages(&out));
+    let TurnState::NeedChoice(p) = &out.state else { panic!("expected a wear menu {:?}", messages(&out)) };
+    let PromptKind::Item { options } = &p.kind else { panic!("expected item options") };
+    assert!(options.iter().any(|o| o.id == blindfold), "{options:?}");
+    let out = choose(&mut g, Choice::Item(blindfold)).unwrap();
+    assert!(said(&out, "You can't see any more."), "{:?}", messages(&out));
+    assert_eq!(g.w.hero.equipment.blindfold, Some(blindfold));
+}
+
+#[test]
+fn closing_a_door_while_blind_updates_memory() {
+    let mut g = arena("Wizard", &["-----", "|.@'|", "-----"]);
+    let door = at(3, 1);
+    g.lvl_mut().set_terrain(door, Terrain::Door(crate::world::DoorState::Open));
+    g.w.hero.props.add_timeout(nethack_content::Property::Blinded, 40);
+    g.update_vision();
+    g.lvl_mut().memory[door].terrain = Some(Terrain::Door(crate::world::DoorState::Open));
+    let mut closed = false;
+    for _ in 0..40 {
+        if g.lvl().terrain(door) == Terrain::Door(crate::world::DoorState::Closed) {
+            closed = true;
+            break;
+        }
+        let out = submit(&mut g, Command::Close(Some(Dir::E)));
+        if said(&out, "The door closes.") {
+            closed = true;
+            break;
+        }
+    }
+    assert!(closed, "the door never closed");
+    assert_eq!(g.lvl().terrain(door), Terrain::Door(crate::world::DoorState::Closed));
+    assert_eq!(g.lvl().memory[door].terrain, Some(Terrain::Door(crate::world::DoorState::Closed)));
 }
 
 #[test]

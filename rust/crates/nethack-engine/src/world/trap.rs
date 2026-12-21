@@ -126,6 +126,9 @@ pub struct Trap {
     /// A teleportation trap that always leads here (`teledest`).
     #[serde(default)]
     pub dest: Option<Pos>,
+    /// Where a hole or trap door drops (`t->dst`), rolled when the trap is made.
+    #[serde(default)]
+    pub fall_to: Option<crate::world::LevelKey>,
     /// A squeaky board's pitch, 0..12 (`tnote`).
     #[serde(default)]
     pub note: u8,
@@ -134,7 +137,7 @@ pub struct Trap {
 impl Trap {
     pub fn new(kind: TrapKind, pos: Pos) -> Trap {
         let seen = matches!(kind, TrapKind::Hole | TrapKind::MagicPortal | TrapKind::VibratingSquare);
-        Trap { kind, pos, seen, ammo: 50, once: false, dest: None, note: 0 }
+        Trap { kind, pos, seen, ammo: 50, once: false, dest: None, fall_to: None, note: 0 }
     }
 
     /// `trapnote()`: "a C note", "an E flat".

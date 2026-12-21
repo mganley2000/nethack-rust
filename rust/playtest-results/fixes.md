@@ -2,7 +2,7 @@
 
 Every issue in [summary.md](summary.md) and the seven `agent-N.md` reports was checked against the vanilla C source before changing anything. This page says what was fixed, what turned out to be vanilla behavior, and what is left.
 
-The workspace is green at 389 tests (373 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
+The workspace is green at 392 tests (376 in the engine); `tests/playtest_fixes.rs` holds the regression tests.
 
 ## Fixed
 
@@ -49,6 +49,10 @@ The workspace is green at 389 tests (373 in the engine); `tests/playtest_fixes.r
 | Traps | `>` on a seen hole or trap door plunges (`dotrap(..., TOOKPLUNGE)`). | |
 | Doors | Opening a door updates remembered terrain even while blind (`feel_newsym()`). | |
 | Food | Rotten-food effects follow vanilla `rottenfood()`: confusion `!rn2(4)`, else blindness `!rn2(4) && !Blind` for `d(2,10)`, else fainting `!rn2(3)`. | |
+| Traps | A deliberate `>` plunge drops without the step-in `There's a gaping hole under you!` / `A trap door opens up under you!` line (`TOOKPLUNGE`). Hole and trap-door landings are rolled when the trap is made (`hole_destination()`) and reused. | |
+| Food | Starvation death prints `You die from starvation.` | |
+| Wear | `W` offers a carried blindfold, towel, or lenses, as well as armor. | |
+| Doors | Closing a door updates remembered terrain even while blind (`feel_newsym()`). | |
 
 ## Not bugs (vanilla does the same)
 
@@ -66,6 +70,7 @@ The workspace is green at 389 tests (373 in the engine); `tests/playtest_fixes.r
 
 - Lanes still not reached in play: Sokoban, Quest portal/home, Medusa, Castle/drawbridge, Gehennom/endgame.
 - Round 6 opened the confused named levelport (`castle` / `valley`) after buying or identifying confusion; vanilla `Oops...` hopped away, and the starting teleport scroll was spent.
+- Round 7 still did not enter Sokoban, the Quest portal, Castle, Valley, or Medusa. Walking reached Doom 8 after Oracle; the named-hop lanes never assembled confusion plus a spare teleport scroll.
 - Round 4 odd, not in this pass: a potion diluted twice to water can inventory as `an uncursed potion` (appearance lost).
 - Starting kits never include a cursed teleport scroll. A controlled *levelport* skip needs confusion (or a curse from play) plus teleport control. Same-level control with the seed-76 uncursed scroll asks for a square.
 - Round 6 “You kill it!” after a magic-missile kill of a seen kobold did not reproduce on a lone kobold; a continuing ray can still kill an unseen monster, which vanilla also announces as `You kill it!`.

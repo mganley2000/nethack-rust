@@ -162,15 +162,18 @@ impl Game {
         if self.ready_weapon(Some(id)) { Act::Took } else { Act::Free }
     }
 
-    /// `W`.
+    /// `W`. Vanilla `wear_ok()` also accepts a blindfold, towel, or lenses.
     pub(crate) fn wear(&mut self, item: Option<ObjectId>) -> Act {
         let Some(id) = item else {
             return self.ask_item("What do you want to wear?", "wear", |g, id| {
-                g.armor_category(id).is_some() && !g.w.hero.equipment.is_equipped(id)
+                !g.w.hero.equipment.is_equipped(id) && (g.armor_category(id).is_some() || g.is_eyewear(id))
             });
         };
         if !self.carried(id) {
             return Act::Free;
+        }
+        if self.is_eyewear(id) {
+            return self.put_on(Some(id));
         }
         let Some(category) = self.armor_category(id) else {
             self.msg("You cannot wear that!");
