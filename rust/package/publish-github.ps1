@@ -32,7 +32,7 @@ try {
             --description 'Rust port of NetHack 5.x — console playable; Godot UI planned'
     }
 
-    git push -u $remote rust-engine-port:main
+    git push -u $remote main
 
     if (-not $SkipRelease) {
         $zip = Join-Path $RepoRoot 'dist\nethack-rust-win-x64.zip'

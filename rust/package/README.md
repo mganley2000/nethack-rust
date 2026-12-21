@@ -51,4 +51,4 @@ After `gh auth login`:
 .\package\publish-github.ps1
 ```
 
-Creates `mganley2000/nethack-rust` if needed, pushes `rust-engine-port` to `main`, and attaches `dist/nethack-rust-win-x64.zip` as release `v0.1.0`. Use `-SkipRelease` to push only.
+Creates `mganley2000/nethack-rust` if needed, pushes to `main`, and attaches `dist/nethack-rust-win-x64.zip` as release `v0.1.0`. Use `-SkipRelease` to push only.
