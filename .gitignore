@@ -38,6 +38,7 @@ Release/
 binary/
 package/*
 dist/
+.tools/
 vspackage/
 vsbinary/
 build/
