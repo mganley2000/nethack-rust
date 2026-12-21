@@ -1,6 +1,6 @@
 /target
 *.nhsave
 /nethack-data
-/playtest-results/_smoke
-/playtest-results/_replay
-/playtest-results/agent-*/
+# Agent playtests (local only; may contain machine paths in reports)
+/playtest-results/
+/PLAYTEST_BRIEF.md

@@ -56,6 +56,6 @@ See **[PLAYING.md](PLAYING.md)** for controls, command-line options, saves, and 
 
 Produces `../dist/nethack-rust-win-x64.zip` with `nethack.exe`, `dat/`, `license`, and short README files.
 
-## Playtest artifacts
+## Playtest artifacts (local)
 
-`playtest-results/` is for agent playtests only; it is not shipped in release zips.
+`playtest-results/` and `PLAYTEST_BRIEF.md` are for local agent playtests and are not committed to git or shipped in release zips.

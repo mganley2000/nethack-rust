@@ -13,7 +13,7 @@ This repository is a **work-in-progress Rust port** of [NetHack](https://www.net
 
 - **`nethack-engine`**: turn-based rules library (commands in, view and events out).
 - **`nethack`**: reference terminal client (Windows/Linux/macOS console).
-- **Parity**: many systems match vanilla 5.0; the port is not complete (see playtest notes in `rust/playtest-results/`).
+- **Parity**: many systems match vanilla 5.0; the port is not complete.
 
 ## Roadmap (not started here)
 
